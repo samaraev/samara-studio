@@ -8,6 +8,7 @@ import WorkerPanel from "@/components/processing/WorkerPanel";
 import QueuePanel from "@/components/processing/QueuePanel";
 import LogsPanel from "@/components/processing/LogsPanel";
 import ModelSettings from "@/components/processing/ModelSettings";
+import DiagnosticPanel from "@/components/processing/DiagnosticPanel";
 import { Button } from "@/components/ui/button";
 import {
   cancelRenderJob,
@@ -152,6 +153,8 @@ function ProcessingPage() {
                 busy={busy === "pause"}
                 onTogglePause={togglePause}
               />
+
+              <DiagnosticPanel jobs={data?.diagnostics} onQueued={reload} />
 
               <section className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">
                 <h2 className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">

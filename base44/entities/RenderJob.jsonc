@@ -9,11 +9,13 @@
       "type": "string",
       "enum": [
         "ai_edit",
-        "final_render"
+        "final_render",
+        "diagnostic"
       ],
       "enumColors": [
         "purple",
-        "blue"
+        "blue",
+        "gray"
       ]
     },
     "status": {
@@ -111,6 +113,9 @@
       "type": "object"
     },
     "result_uri": {
+      "type": "string"
+    },
+    "result_transcript": {
       "type": "string"
     },
     "result_is_simulated": {

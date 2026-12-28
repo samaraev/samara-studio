@@ -330,6 +330,57 @@ export const queueRenderJob = createServerFn({ method: "POST" })
     return job;
   });
 
+// A diagnostic job is the only way to prove the local Whisper path works without touching a
+// customer project: one short audio file in, one transcript out, nothing else.
+export const queueDiagnosticJob = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      name: z.string().min(1).max(240),
+      file_uri: z.string().min(1),
+      mime_type: z.string().max(120).optional(),
+      size_bytes: z.number().nonnegative().max(50 * 1024 * 1024).optional(),
+      duration_seconds: z.number().nonnegative().optional(),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    if (context.user.role !== "admin") {
+      throw new Error("Only the workspace operator can run a diagnostic.");
+    }
+    const service = context.getBase44().asServiceRole;
+    const existing = asItems(
+      await service.entities.RenderJob.filter({ kind: "diagnostic" }, { sort: "-created_date", limit: 5 }),
+    );
+    if (existing.some((job) => ACTIVE_STATUSES.includes(job.status))) {
+      throw new Error("A diagnostic test is already running. Wait for it to finish.");
+    }
+    return service.entities.RenderJob.create({
+      project_id: "diagnostic",
+      kind: "diagnostic",
+      status: "queued",
+      stage: "queued",
+      progress: 0,
+      engine: "production",
+      provider: "local_windows",
+      brief: "Diagnostic: transcribe this audio with the local Whisper engine.",
+      message: "Waiting for the local machine to run the transcription test.",
+      payload: {
+        project: { id: "diagnostic", name: "Worker diagnostic", fps: 30, language: "en" },
+        media: [
+          {
+            id: `diag-${Date.now()}`,
+            name: data.name,
+            kind: "audio",
+            file_uri: data.file_uri,
+            mime_type: data.mime_type,
+            size_bytes: data.size_bytes,
+            duration_seconds: data.duration_seconds ?? 0,
+          },
+        ],
+      },
+    });
+  });
+
 export const cancelRenderJob = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(z.object({ jobId: z.string().min(1) }))
@@ -342,7 +393,9 @@ export const cancelRenderJob = createServerFn({ method: "POST" })
         message: "Cancelled by the customer.",
         cleaned_at: new Date().toISOString(),
       });
-      await base44.entities.Project.update(job.project_id, { status: "draft" });
+      if (job.project_id !== "diagnostic") {
+        await base44.entities.Project.update(job.project_id, { status: "draft" });
+      }
     }
     return { cancelled: true };
   });
@@ -611,6 +664,7 @@ export const getProcessingOverview = createServerFn({ method: "GET" })
         token: Boolean(secrets.get("WORKER_TOKEN")),
         pin: Boolean(secrets.get("WORKER_ID")),
       },
+      diagnostics: jobs.filter((job) => job.kind === "diagnostic").slice(0, 6),
       queue: jobs.filter((job) => ACTIVE_STATUSES.includes(job.status)),
       recent: jobs.filter((job) => ["completed", "failed", "cancelled"].includes(job.status)).slice(0, 12),
       logs: asItems(logsPage),

@@ -35,7 +35,7 @@ export default function ModelSettings({ config, onSave, busy }) {
         <Input
           value={endpoint}
           onChange={(event) => setEndpoint(event.target.value)}
-          placeholder="http://127.0.0.1:1234/v1"
+          placeholder="http://127.0.0.1:8080/v1"
           className="mt-1 h-8 bg-white/[0.03] font-mono text-[11.5px]"
         />
       </label>

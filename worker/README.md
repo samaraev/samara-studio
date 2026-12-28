@@ -23,11 +23,15 @@ Nothing is ever sent to a cloud AI provider.
 
 ## Install
 
-1. Copy the folder to `C:\SamaraWorker`.
+1. Copy the folder to `C:\SamaraStudio\worker`.
 2. Copy `config.example.json` to `config.json` and fill in the absolute paths of your
-   Rust engine, FFmpeg and the local model server. Command templates accept these
-   placeholders: `{audio}`, `{transcript}`, `{media_list}`, `{analysis}`, `{plan}`,
-   `{edl}`, `{output}`, `{fps}`, `{workdir}`.
+   Rust engine, whisper.cpp, FFmpeg and the local Basalt server (`http://127.0.0.1:8080/v1`,
+   with the model id taken from `GET /v1/models`). Command templates accept these
+   placeholders: `{audio}`, `{transcript}`, `{transcript_base}`, `{media_list}`,
+   `{analysis}`, `{plan}`, `{edl}`, `{output}`, `{fps}`, `{workdir}`.
+
+   `{transcript_base}` is the transcript path without `.json`, which is what whisper.cpp's
+   `-oj -of` expects; the worker then reads `<base>.json` and normalises its segments.
 3. Set the worker token as a machine environment variable:
 
    ```powershell
@@ -56,6 +60,30 @@ python .\samara_worker.py .\config.json
 The first heartbeat creates the machine record in the app, after which the operator's
 Processing page shows it, its model status and its GPU.
 
+## Diagnostic transcription test
+
+The Processing page has a **Diagnostic transcription test** panel. It uploads one short
+audio clip (stored privately), queues a `diagnostic` job, and the worker:
+
+1. downloads the clip with a signed URL,
+2. runs the configured transcription command on it,
+3. uploads `transcript.json` and the plain text,
+4. cleans its work directory and confirms cleanup.
+
+The owner sees the transcript in the panel. This is the fastest proof that the token, the
+worker identity, the claim, the download, whisper.cpp and the upload all work, without
+touching a customer project.
+
+## Settings from the dashboard
+
+Model settings saved on the Processing page are stored on the machine record and returned
+with every heartbeat and poll. The worker applies them over `config.json` at startup and on
+each poll (`model.base_url`, `model.model`, `context_length`, `timeout_seconds`), so the
+control is not cosmetic. Empty fields are ignored and the file's value stays.
+
+Cancellation is final: if the operator cancels a job, the next progress call returns
+`cancelled`, the worker stops that job, deletes its files and confirms cleanup.
+
 ## Honest limits
 
 - The command templates are the integration point. This worker cannot know your Rust
@@ -63,5 +91,5 @@ Processing page shows it, its model status and its GPU.
   arguments. No fallback engine is bundled.
 - Uploads go through the app endpoint, which accepts up to 90 MB per render. Longer
   renders need the R2 presigned upload, which is not configured yet.
-- Logs rotate in `C:\SamaraWorker\logs\worker.log`; the last lines are also pushed to
-  the Processing page.
+- Logs rotate in the configured `log_dir`; the last lines are also pushed to the
+  Processing page.

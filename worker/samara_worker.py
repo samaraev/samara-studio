@@ -35,9 +35,19 @@ from pathlib import Path
 
 import requests
 
-WORKER_VERSION = "1.0.0"
+WORKER_VERSION = "1.1.0"
 MAX_SOURCES = 6
 STOP = {"requested": False}
+
+
+class JobCancelled(Exception):
+    """The operator cancelled the job: stop at once, without reporting a failure."""
+
+
+def binary_health(path: str | None) -> str:
+    if not path:
+        return "unknown"
+    return "ok" if Path(path).exists() else "unreachable"
 
 
 # --------------------------------------------------------------------------- config
@@ -137,6 +147,33 @@ def extract_json(raw: str) -> dict:
     return json.loads(text[start : end + 1])
 
 
+def normalize_transcript(data: dict) -> dict:
+    """whisper.cpp writes {transcription:[{offsets,text}]}; the planner reads text and sentences."""
+    segments = data.get("transcription")
+    if not isinstance(segments, list):
+        return data
+    sentences = []
+    pieces = []
+    for segment in segments:
+        text = str((segment or {}).get("text") or "").strip()
+        if not text:
+            continue
+        offsets = (segment or {}).get("offsets") or {}
+        try:
+            start = float(offsets.get("from") or 0) / 1000.0
+            end = float(offsets.get("to") or 0) / 1000.0
+        except (TypeError, ValueError):
+            start, end = 0.0, 0.0
+        sentences.append({"start": round(start, 3), "end": round(end, 3), "text": text})
+        pieces.append(text)
+    normalized = dict(data)
+    normalized["text"] = " ".join(pieces)
+    normalized["sentences"] = sentences
+    normalized.setdefault("words", [])
+    normalized.setdefault("engine", "whisper.cpp")
+    return normalized
+
+
 def gpu_stats() -> dict:
     try:
         result = subprocess.run(
@@ -222,13 +259,13 @@ class Api:
         response.raise_for_status()
         return response.json()
 
-    def upload(self, path: Path, job_id: str) -> str:
+    def upload(self, path: Path, job_id: str, content_type: str = "video/mp4") -> str:
         self.log.info("uploading %s (%s bytes)", path.name, path.stat().st_size)
         with path.open("rb") as handle:
             response = self.session.post(
                 f"{self.base}/api/public-routes/worker",
                 data={"action": "upload", "jobId": job_id, "worker_id": self.worker_id},
-                files={"file": (path.name, handle, "video/mp4")},
+                files={"file": (path.name, handle, content_type)},
                 headers={"x-worker-token": self.token},
                 timeout=1800,
             )
@@ -318,6 +355,8 @@ class Worker:
             "model_id": model.get("model", ""),
             "model_endpoint": model.get("base_url", ""),
             "model_status": status,
+            "transcription_status": binary_health(self._transcription_binary()),
+            "render_status": binary_health(self.config.get("ffmpeg")),
             "rust_engine_version": versions.get("rust_engine", ""),
             "ffmpeg_version": versions.get("ffmpeg", ""),
             "edl_version": versions.get("edl", ""),
@@ -346,7 +385,7 @@ class Worker:
         )
 
     def progress(self, job_id: str, status: str, progress: int, stage: str, message: str) -> None:
-        self.api.post(
+        response = self.api.post(
             {
                 "action": "progress",
                 "jobId": job_id,
@@ -358,6 +397,32 @@ class Worker:
             }
         )
         self.log.info("[%s] %s %s%% %s", job_id, stage, progress, message)
+        # The operator may cancel mid-job: the backend answers cancelled and this stops the work.
+        if response.get("cancelled"):
+            raise JobCancelled(f"job {job_id} was cancelled")
+
+    def apply_server_config(self, remote: dict | None) -> None:
+        """Model settings saved in the app override the local file, so the dashboard is real."""
+        if not isinstance(remote, dict):
+            return
+        model = self.config.setdefault("model", {})
+        mapping = {
+            "model_endpoint": "base_url",
+            "model_id": "model",
+            "context_length": "context_length",
+            "timeout_seconds": "timeout_seconds",
+        }
+        for source, target in mapping.items():
+            value = remote.get(source)
+            if value in (None, ""):
+                continue
+            if model.get(target) != value:
+                self.log.info("server config: model.%s = %s", target, value)
+            model[target] = value
+
+    def _transcription_binary(self) -> str | None:
+        command = (self.config.get("engine", {}) or {}).get("transcribe_command") or []
+        return str(command[0]) if command else None
 
     # -- media -------------------------------------------------------------
     def download(self, job: dict, work: Path) -> list[dict]:
@@ -427,13 +492,20 @@ class Worker:
         output = work / f"transcript-{source['id']}.json"
         command = self._fill(
             self._engine_command("transcribe_command"),
-            {"audio": audio, "transcript": output, "workdir": work, "media": source["path"]},
+            {
+                "audio": audio,
+                "transcript": output,
+                # whisper.cpp writes "<base>.json" itself, so it needs the path without a suffix.
+                "transcript_base": str(output.with_suffix("")),
+                "workdir": work,
+                "media": source["path"],
+            },
         )
         result = run_command(command, cwd=work)
         if result.returncode != 0 or not output.exists():
             raise RuntimeError(f"transcription_failed: {result.stderr.strip()[:400]}")
         with output.open("r", encoding="utf-8") as handle:
-            data = json.load(handle)
+            data = normalize_transcript(json.load(handle))
         data.setdefault("mediaId", source["id"])
         data.setdefault("name", source["name"])
         return data
@@ -730,6 +802,15 @@ class Worker:
         work.mkdir(parents=True, exist_ok=True)
 
         try:
+            if job.get("kind") == "diagnostic":
+                self.process_diagnostic(job, job_id, work)
+                self.progress(job_id, "cleaning", 97, "cleanup", "Removing temporary job files.")
+                shutil.rmtree(work, ignore_errors=True)
+                self.api.post({"action": "cleanup", "jobId": job_id, "telemetry": self.telemetry()})
+                self.jobs_completed += 1
+                self.log.info("diagnostic %s completed", job_id)
+                return
+
             self.progress(job_id, "downloading", 10, "download", "Downloading the customer's original media.")
             sources = self.download(job, work)
             self.progress(job_id, "analysing", 22, "audio", "Extracting audio locally with FFmpeg.")
@@ -793,6 +874,13 @@ class Worker:
             self.api.post({"action": "cleanup", "jobId": job_id, "telemetry": self.telemetry()})
             self.jobs_completed += 1
             self.log.info("job %s completed", job_id)
+        except JobCancelled:
+            self.log.info("job %s was cancelled by the operator", job_id)
+            shutil.rmtree(work, ignore_errors=True)
+            try:
+                self.api.post({"action": "cleanup", "jobId": job_id, "telemetry": self.telemetry()})
+            except Exception as report_error:  # noqa: BLE001
+                self.log.warning("could not report the cancellation: %s", report_error)
         except Exception as error:  # noqa: BLE001 - every failure must be reported, never hidden
             message = str(error)[:900]
             self.log.error("job %s failed: %s", job_id, message)
@@ -811,14 +899,55 @@ class Worker:
                 self.log.error("could not report the failure: %s", report_error)
             shutil.rmtree(work, ignore_errors=True)
 
+    def provenance(self) -> dict:
+        versions = self.config.get("versions", {})
+        model = self.config.get("model", {})
+        return {
+            "worker_version": WORKER_VERSION,
+            "model_id": model.get("model", ""),
+            "transcription_engine": versions.get("transcription", ""),
+            "visual_engine": versions.get("visual", ""),
+            "rust_engine_version": versions.get("rust_engine", ""),
+            "edl_version": versions.get("edl", ""),
+            "render_engine": versions.get("render", ""),
+        }
+
+    def process_diagnostic(self, job: dict, job_id: str, work: Path) -> None:
+        """One audio file in, one transcript out: the smallest proof the local path works."""
+        self.progress(job_id, "downloading", 15, "download", "Downloading the diagnostic audio.")
+        sources = self.download(job, work)
+        source = sources[0]
+        self.progress(job_id, "analysing", 40, "transcribe", "Transcribing with the local Whisper engine.")
+        transcript = self.transcribe(source, source["path"], work)
+        text = str(transcript.get("text") or "").strip()
+        if not text:
+            raise RuntimeError("transcription_empty: the local engine returned no text")
+        artifact = work / "transcript.json"
+        artifact.write_text(json.dumps(transcript, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.progress(job_id, "uploading", 80, "upload", "Uploading the transcript JSON.")
+        transcript_uri = self.api.upload(artifact, job_id, "application/json")
+        self.api.post(
+            {
+                "action": "complete",
+                "jobId": job_id,
+                "transcript": text,
+                "transcript_uri": transcript_uri,
+                "source_asset_ids": [source["id"]],
+                "telemetry": self.telemetry(),
+                "provenance": self.provenance(),
+            },
+            timeout=120,
+        )
+
     # -- loop --------------------------------------------------------------
     def run_forever(self) -> None:
         poll = int(self.config.get("poll_seconds", 10))
         self.log.info("worker %s started against %s", self.api.worker_id, self.api.base)
-        self.heartbeat()
+        self.apply_server_config(self.heartbeat().get("config"))
         while not STOP["requested"]:
             try:
                 state = self.heartbeat()
+                self.apply_server_config(state.get("config"))
                 if state.get("paused"):
                     self.log.info("claims are paused by the operator")
                     time.sleep(poll)

@@ -102,6 +102,11 @@ function telemetryOf(body) {
   set("model_id", text(source.model_id, 120));
   set("model_endpoint", text(source.model_endpoint, 240));
   set("model_status", ["ok", "unreachable", "unknown"].includes(source.model_status) ? source.model_status : undefined);
+  set(
+    "transcription_status",
+    ["ok", "unreachable", "unknown"].includes(source.transcription_status) ? source.transcription_status : undefined,
+  );
+  set("render_status", ["ok", "unreachable", "unknown"].includes(source.render_status) ? source.render_status : undefined);
   set("gpu_name", text(source.gpu_name, 120));
   set("rust_engine_version", text(source.rust_engine_version, 40));
   set("ffmpeg_version", text(source.ffmpeg_version, 60));
@@ -464,6 +469,49 @@ export const Route = createFileRoute("/api/public-routes/worker")({
             return json({ job: null, reason: "queue_empty" });
           }
 
+          // A diagnostic carries its own single audio file and touches no project.
+          if (next.kind === "diagnostic") {
+            const media = await signedMedia(base44, Array.isArray(next.payload?.media) ? next.payload.media : []);
+            if (!media.length) {
+              await base44.entities.RenderJob.update(next.id, {
+                status: "failed",
+                error: "The diagnostic job carries no audio file.",
+                message: "Failed before download: no audio.",
+                cleaned_at: new Date().toISOString(),
+              });
+              return json({ job: null, reason: "no_media", message: "The diagnostic job carries no audio file." });
+            }
+            const claimed = await base44.entities.RenderJob.update(next.id, {
+              status: "downloading",
+              stage: "downloading",
+              progress: 5,
+              engine: "production",
+              provider: "local_windows",
+              worker_id: workerId,
+              worker_version: text(body?.telemetry?.worker_version, 40) ?? "",
+              model_id: text(body?.telemetry?.model_id, 120) ?? "",
+              claimed_at: new Date().toISOString(),
+              attempts: (next.attempts ?? 0) + 1,
+              message: "Local machine claimed the diagnostic transcription.",
+            });
+            await heartbeat(base44, workerId, {
+              status: "busy",
+              current_job_id: next.id,
+              telemetry: telemetryOf(body),
+            });
+            return json({
+              job: {
+                ...claimed,
+                payload: {
+                  ...claimed.payload,
+                  media,
+                  project: { id: "diagnostic", name: "Worker diagnostic", fps: 30, language: "en" },
+                },
+              },
+              config: worker?.config ?? null,
+            });
+          }
+
           const project = await base44.entities.Project.get(next.project_id).catch(() => null);
           if (!project) {
             await base44.entities.RenderJob.update(next.id, {
@@ -533,9 +581,16 @@ export const Route = createFileRoute("/api/public-routes/worker")({
 
         if (action === "progress") {
           if (!body?.jobId) return json({ error: "jobId_required" }, 400);
+          const current = await base44.entities.RenderJob.get(body.jobId);
+          // Cancellation is final. A progress call must never revive a cancelled job, and the
+          // worker is told to stop so it can release the machine and delete its files.
+          if (current.status === "cancelled") {
+            await heartbeat(base44, workerId, { status: "idle", current_job_id: "", telemetry: telemetryOf(body) });
+            return json({ job: current, cancelled: true });
+          }
           const status = ACTIVE.includes(body?.status) ? body.status : undefined;
           const progress = Math.max(0, Math.min(100, num(body?.progress)));
-          const updated = await base44.entities.RenderJob.update(body.jobId, {
+          const updated = await base44.entities.RenderJob.update(current.id, {
             ...(status ? { status } : {}),
             stage: text(body?.stage, 40) ?? status ?? "",
             progress,
@@ -556,6 +611,36 @@ export const Route = createFileRoute("/api/public-routes/worker")({
           if (job.status === "completed") {
             return json({ job, alreadyCompleted: true });
           }
+          // A diagnostic returns a transcript, never a timeline: it must not touch the project.
+          if (job.kind === "diagnostic") {
+            const transcript = typeof body?.transcript === "string" ? body.transcript.slice(0, 200000) : "";
+            const transcriptUri = body?.transcript_uri ? String(body.transcript_uri).slice(0, 2000) : null;
+            if (!transcript && !transcriptUri) {
+              return json(
+                { error: "transcript_required", message: "A diagnostic must return its transcript." },
+                422,
+              );
+            }
+            const provenance = provenanceOf(body, workerId, job);
+            const updated = await base44.entities.RenderJob.update(job.id, {
+              status: "cleaning",
+              stage: "cleaning",
+              progress: 95,
+              result_transcript: transcript,
+              result_uri: transcriptUri,
+              result_is_simulated: false,
+              provider: "local_windows",
+              worker_id: workerId,
+              worker_version: provenance.worker_version ?? job.worker_version ?? "",
+              model_id: provenance.model_id ?? job.model_id ?? "",
+              source_asset_ids: provenance.source_asset_ids,
+              provenance,
+              message: "Local Whisper transcript received.",
+            });
+            await heartbeat(base44, workerId, { status: "busy", current_job_id: job.id, telemetry: telemetryOf(body) });
+            return json({ job: updated });
+          }
+
           const project = await base44.entities.Project.get(job.project_id);
           const resultUri = body?.result_uri ? String(body.result_uri).slice(0, 2000) : null;
           const provenance = provenanceOf(body, workerId, job);
@@ -676,6 +761,19 @@ export const Route = createFileRoute("/api/public-routes/worker")({
           if (!body?.jobId) return json({ error: "jobId_required" }, 400);
           const job = await base44.entities.RenderJob.get(body.jobId);
           const now = new Date().toISOString();
+          // A cancelled job stays cancelled: cleanup only releases the machine.
+          if (job.status === "cancelled") {
+            const cleared = await base44.entities.RenderJob.update(job.id, {
+              cleaned_at: now,
+              message: "Cancelled by the operator; temporary files cleaned.",
+            });
+            const released = await heartbeat(base44, workerId, {
+              status: "idle",
+              current_job_id: "",
+              telemetry: telemetryOf(body),
+            });
+            return json({ job: cleared, worker: released });
+          }
           const updated = await base44.entities.RenderJob.update(job.id, {
             status: "completed",
             stage: "completed",

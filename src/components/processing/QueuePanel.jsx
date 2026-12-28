@@ -20,9 +20,11 @@ export default function QueuePanel({ jobs, projectNames, onRetry, onCancel, busy
           <li key={job.id} className="rounded-md border hairline bg-white/[0.02] p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 truncate text-[11.5px] font-medium">
-                {projectNames?.[job.project_id] || job.project_id}
+                {job.kind === "diagnostic"
+                  ? t("processing.diagnosticLabel")
+                  : projectNames?.[job.project_id] || job.project_id}
                 <span className="ml-1.5 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-                  {job.kind === "ai_edit" ? "AI edit" : "render"}
+                  {job.kind === "ai_edit" ? "AI edit" : job.kind === "diagnostic" ? "whisper" : "render"}
                 </span>
               </span>
               <StatusBadge status={job.status} />

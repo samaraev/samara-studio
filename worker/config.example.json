@@ -4,14 +4,14 @@
   "worker_name": "Samara Windows worker",
   "machine": "Windows 11 · MSI Vector A16 HX · RTX 5070 Ti 12 GB · 32 GB RAM",
   "worker_token_env": "SAMARA_WORKER_TOKEN",
-  "work_dir": "C:\\SamaraWorker\\work",
-  "log_dir": "C:\\SamaraWorker\\logs",
+  "work_dir": "C:\\SamaraStudio\\work",
+  "log_dir": "C:\\SamaraStudio\\logs",
   "poll_seconds": 10,
   "ffmpeg": "C:\\ffmpeg\\bin\\ffmpeg.exe",
   "ffprobe": "C:\\ffmpeg\\bin\\ffprobe.exe",
   "model": {
-    "base_url": "http://127.0.0.1:1234/v1",
-    "model": "basalt-qwen",
+    "base_url": "http://127.0.0.1:8080/v1",
+    "model": "basalt",
     "api_key": "",
     "context_length": 32768,
     "timeout_seconds": 300,
@@ -20,16 +20,17 @@
   },
   "engine": {
     "transcribe_command": [
-      "C:\\SamaraEngine\\samara-engine.exe",
-      "transcribe",
-      "--input",
+      "C:\\SamaraStudio\\bin\\whisper-cli.exe",
+      "-m",
+      "C:\\SamaraStudio\\models\\ggml-base.bin",
+      "-f",
       "{audio}",
-      "--output",
-      "{transcript}",
-      "--words"
+      "-oj",
+      "-of",
+      "{transcript_base}"
     ],
     "analyze_command": [
-      "C:\\SamaraEngine\\samara-engine.exe",
+      "C:\\SamaraStudio\\bin\\samara-engine.exe",
       "analyze",
       "--transcript",
       "{transcript}",
@@ -39,7 +40,7 @@
       "{analysis}"
     ],
     "edl_command": [
-      "C:\\SamaraEngine\\samara-engine.exe",
+      "C:\\SamaraStudio\\bin\\samara-engine.exe",
       "build-edl",
       "--plan",
       "{plan}",
@@ -51,7 +52,7 @@
       "{fps}"
     ],
     "render_command": [
-      "C:\\SamaraEngine\\samara-engine.exe",
+      "C:\\SamaraStudio\\bin\\samara-engine.exe",
       "render",
       "--edl",
       "{edl}",
@@ -60,12 +61,12 @@
     ]
   },
   "versions": {
-    "worker": "1.0.0",
+    "worker": "1.1.0",
     "rust_engine": "",
     "edl": "1",
-    "transcription": "",
+    "transcription": "whisper.cpp ggml-base",
     "visual": "",
-    "render": "",
+    "render": "ffmpeg",
     "ffmpeg": ""
   }
 }

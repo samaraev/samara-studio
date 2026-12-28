@@ -42,6 +42,13 @@ export default function WorkerPanel({ worker, summary, setup, onTogglePause, bus
         ? t("processing.modelDown")
         : t("processing.modelUnknown");
 
+  const health = (value) =>
+    value === "ok"
+      ? t("processing.modelOk")
+      : value === "unreachable"
+        ? t("processing.modelDown")
+        : t("processing.modelUnknown");
+
   const memory = (used, total) =>
     used && total ? `${Math.round(used)} / ${Math.round(total)} MB` : total ? `${Math.round(total)} MB` : "—";
 
@@ -98,6 +105,11 @@ export default function WorkerPanel({ worker, summary, setup, onTogglePause, bus
           <Row label={t("processing.vram")} value={memory(worker?.gpu_memory_used_mb, worker?.gpu_memory_total_mb)} mono />
           <Row label={t("processing.ram")} value={memory(worker?.ram_used_mb, worker?.ram_total_mb)} mono />
           <Row
+            label={t("processing.cpu")}
+            value={worker?.cpu_load_pct != null ? `${Math.round(worker.cpu_load_pct)} %` : "—"}
+            mono
+          />
+          <Row
             label={t("processing.disk")}
             value={worker?.disk_free_gb != null ? `${Math.round(worker.disk_free_gb)} GB` : "—"}
             mono
@@ -111,10 +123,14 @@ export default function WorkerPanel({ worker, summary, setup, onTogglePause, bus
         </p>
         <div className="grid gap-x-8 sm:grid-cols-2">
           <Row label="Transcription" value={worker?.transcription_engine || "—"} />
+          <Row label={t("processing.transcriptionStatus")} value={health(worker?.transcription_status)} />
           <Row label="Visual" value={worker?.visual_engine || "—"} />
           <Row label="Rust engine" value={worker?.rust_engine_version || "—"} mono />
           <Row label="FFmpeg" value={worker?.ffmpeg_version || "—"} mono />
+          <Row label={t("processing.renderStatus")} value={health(worker?.render_status)} />
           <Row label="EDL" value={worker?.edl_version || "—"} mono />
+          <Row label={t("processing.currentJob")} value={worker?.current_job_id || "—"} mono />
+          <Row label={t("processing.lastSeen")} value={fmt(worker?.last_seen_at, lang) || t("processing.never")} />
           <Row label={t("processing.lastSuccess")} value={fmt(worker?.last_success_at, lang) || t("processing.never")} />
           <Row label={t("processing.lastRestart")} value={fmt(worker?.last_restart_at, lang) || t("processing.never")} />
           <Row label={t("processing.lastError")} value={worker?.last_error || "—"} />

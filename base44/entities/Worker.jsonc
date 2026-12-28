@@ -87,6 +87,34 @@
     "model_latency_ms": {
       "type": "number"
     },
+    "transcription_status": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "unreachable",
+        "unknown"
+      ],
+      "enumColors": [
+        "green",
+        "red",
+        "gray"
+      ],
+      "default": "unknown"
+    },
+    "render_status": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "unreachable",
+        "unknown"
+      ],
+      "enumColors": [
+        "green",
+        "red",
+        "gray"
+      ],
+      "default": "unknown"
+    },
     "gpu_name": {
       "type": "string"
     },
@@ -162,5 +190,6 @@
         "role": "admin"
       }
     }
-  }
+  },
+  "required": []
 }
