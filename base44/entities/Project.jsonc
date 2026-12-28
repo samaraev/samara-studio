@@ -123,6 +123,28 @@
     },
     "version_count": {
       "type": "number"
+    },
+    "processing_provider": {
+      "type": "string",
+      "enum": [
+        "local_windows"
+      ],
+      "enumColors": [
+        "green"
+      ]
+    },
+    "processing_worker_id": {
+      "type": "string"
+    },
+    "processing_model_id": {
+      "type": "string"
+    },
+    "processing_completed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "provenance": {
+      "type": "object"
     }
   },
   "required": [

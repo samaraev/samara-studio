@@ -1,0 +1,71 @@
+{
+  "base_url": "https://samara-edit-flow.base44.app",
+  "worker_id": "samara-win-01",
+  "worker_name": "Samara Windows worker",
+  "machine": "Windows 11 · MSI Vector A16 HX · RTX 5070 Ti 12 GB · 32 GB RAM",
+  "worker_token_env": "SAMARA_WORKER_TOKEN",
+  "work_dir": "C:\\SamaraWorker\\work",
+  "log_dir": "C:\\SamaraWorker\\logs",
+  "poll_seconds": 10,
+  "ffmpeg": "C:\\ffmpeg\\bin\\ffmpeg.exe",
+  "ffprobe": "C:\\ffmpeg\\bin\\ffprobe.exe",
+  "model": {
+    "base_url": "http://127.0.0.1:1234/v1",
+    "model": "basalt-qwen",
+    "api_key": "",
+    "context_length": 32768,
+    "timeout_seconds": 300,
+    "max_tokens": 4096,
+    "temperature": 0.2
+  },
+  "engine": {
+    "transcribe_command": [
+      "C:\\SamaraEngine\\samara-engine.exe",
+      "transcribe",
+      "--input",
+      "{audio}",
+      "--output",
+      "{transcript}",
+      "--words"
+    ],
+    "analyze_command": [
+      "C:\\SamaraEngine\\samara-engine.exe",
+      "analyze",
+      "--transcript",
+      "{transcript}",
+      "--media",
+      "{media_list}",
+      "--output",
+      "{analysis}"
+    ],
+    "edl_command": [
+      "C:\\SamaraEngine\\samara-engine.exe",
+      "build-edl",
+      "--plan",
+      "{plan}",
+      "--media",
+      "{media_list}",
+      "--output",
+      "{edl}",
+      "--fps",
+      "{fps}"
+    ],
+    "render_command": [
+      "C:\\SamaraEngine\\samara-engine.exe",
+      "render",
+      "--edl",
+      "{edl}",
+      "--output",
+      "{output}"
+    ]
+  },
+  "versions": {
+    "worker": "1.0.0",
+    "rust_engine": "",
+    "edl": "1",
+    "transcription": "",
+    "visual": "",
+    "render": "",
+    "ffmpeg": ""
+  }
+}

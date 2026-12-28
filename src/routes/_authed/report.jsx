@@ -93,7 +93,7 @@ const CONTENT = {
           "Open /editor/:projectId, drag clips, trim both edges, split at the playhead, ripple delete, move between tracks, zoom, undo/redo, track lock/hide/mute.",
           "Text overlays and captions with presets, font size, colour, alignment and position; SRT import.",
           "Autosave with checkpoints, version restore, aspect ratio switch, render submission, job states, Russian and English across both surfaces.",
-          "Cloud AI edit: real transcription of the uploaded audio, an LLM cut plan validated against the real durations, then a FreeCut timeline with video, audio and caption items pointing at the uploaded media.",
+          "Local AI edit: the job is queued and runs only on the owner's Windows machine — local Whisper transcription, the local Rust analysis, the locally hosted model for the cut, local FFmpeg for the render. The backend converts the returned EDL into the FreeCut timeline. No cloud AI provider exists in the code path.",
           "Browser analysis on upload: metadata, waveform, silence ranges and scene cuts stored with each asset, with a Cut at detected scenes action in the editor.",
           "Multiple video and audio tracks, trimming, splitting, dragging, captions, volume, fades and crossfades are all real edits on the timeline data.",
         ],
@@ -103,7 +103,7 @@ const CONTENT = {
         items: [
           "Vendoring upstream's component tree and WebGPU compositor (needs the upstream toolchain, planned for the standalone Next.js move).",
           "Real FFmpeg rendering on the worker, and WebCodecs browser export.",
-          "Word-level caption alignment: the cloud transcript carries no timings, so caption timing follows the cut until the worker's timestamped Whisper refines it.",
+          "Visual analysis quality depends on the local Rust engine; the browser never performs AI analysis and the cloud never sees a frame.",
           "Keyframe, effect, mask and EQ editing: preserved in the project data, not editable yet.",
           "S3/R2 credentials, so production uploads can switch off the baseline adapter.",
         ],
@@ -111,10 +111,10 @@ const CONTENT = {
       {
         title: "11. How to test",
         items: [
-          "New project → choose AI edit → upload a clip that has speech → write a brief → Start AI edit: it transcribes, plans and writes the timeline in one request, no test worker needed for the edit.",
-          "As operator, open Job queue and press the test worker step until the job completes (four steps). The project gains an editable timeline.",
+          "New project → AI edit → upload footage → write a brief → Start AI edit: the job queues and waits for the Windows machine, which claims it and writes the timeline.",
+          "As operator, open Processing to see the machine, its local model, GPU, queue and log; pause claims, requeue failures and inspect the log there.",
           "Open Edit timeline: drag, trim, split, add a caption, change the aspect ratio. Wait for 'Saved', reload, and confirm the timeline survives.",
-          "Press Render final video → the job queues → run the test worker steps → the project shows a preview marked as simulated.",
+          "Press Render final video → the job queues → the Windows worker renders it locally and uploads the file, and the project shows it with its processing provenance.",
           "Switch the language to RU in the header; the dashboard and the editor both change immediately and stay Russian after reload.",
         ],
       },
@@ -204,7 +204,7 @@ const CONTENT = {
           "Редактор /editor/:projectId: перетаскивание клипов, обрезка с двух сторон, разрезание по курсору, удаление со сдвигом, перенос между дорожками, масштаб, отмена и повтор, блокировка и скрытие дорожек.",
           "Текстовые оверлеи и субтитры с пресетами, размером, цветом, выравниванием и позицией; импорт SRT.",
           "Автосохранение с контрольными точками, восстановление версий, смена формата, постановка рендера, состояния задач, русский и английский на обоих экранах.",
-          "Облачный ИИ-монтаж: реальная расшифровка загруженного звука, план монтажа от модели с проверкой по фактическим длительностям, затем таймлайн FreeCut с видео, звуком и субтитрами, ссылающимися на загруженные файлы.",
+          "Локальный ИИ-монтаж: задание ставится в очередь и выполняется только на вашей машине с Windows — расшифровка локальным Whisper, анализ локальным Rust-движком, план монтажа локальной моделью, рендер локальным FFmpeg. Бэкенд превращает полученный EDL в таймлайн FreeCut. Облачного ИИ-провайдера в коде нет.",
           "Анализ в браузере при загрузке: метаданные, волновая форма, участки тишины и границы сцен сохраняются у файла; в редакторе есть действие «Нарезать по найденным сценам».",
           "Несколько видео- и аудиодорожек, обрезка, разрезание, перетаскивание, субтитры, громкость, затухания и переходы — это реальные правки данных таймлайна.",
         ],
@@ -214,7 +214,7 @@ const CONTENT = {
         items: [
           "Перенос дерева компонентов upstream и WebGPU-композитора (нужен инструментарий upstream, планируется при переходе на отдельный Next.js).",
           "Реальный рендер FFmpeg на воркере и экспорт через WebCodecs в браузере.",
-          "Пословная синхронизация субтитров: облачная расшифровка без таймингов, поэтому субтитры идут по монтажу, пока воркер с Whisper и таймстемпами их не уточнит.",
+          "Качество визуального анализа зависит от локального Rust-движка; браузер никогда не выполняет ИИ-анализ, а облако не видит ни одного кадра.",
           "Кейфреймы, эффекты, маски и эквалайзер: сохраняются в данных проекта, но пока не редактируются.",
           "Секреты S3/R2, чтобы отключить базовый адаптер загрузки.",
         ],
@@ -222,10 +222,10 @@ const CONTENT = {
       {
         title: "11. Как проверить",
         items: [
-          "Новый проект → «ИИ-монтаж» → загрузите клип с речью → опишите пожелание → «Запустить ИИ-монтаж»: расшифровка, план и таймлайн создаются одним запросом, тестовый воркер для монтажа не нужен.",
-          "Как оператор откройте «Очередь задач» и нажимайте шаг тестового воркера, пока задача не завершится (четыре шага). В проекте появится редактируемый таймлайн.",
+          "Новый проект → «ИИ-монтаж» → загрузите материал → опишите пожелание → «Запустить ИИ-монтаж»: задание встаёт в очередь и ждёт вашу машину с Windows, которая его заберёт и создаст таймлайн.",
+          "Как оператор откройте «Обработка»: там видно машину, локальную модель, GPU, очередь и журнал; там же можно приостановить приём, повторить сбойные задания и посмотреть лог.",
           "Откройте «Редактировать таймлайн»: перетащите клип, обрежьте, разрежьте, добавьте субтитр, смените формат. Дождитесь «Сохранено», перезагрузите страницу и убедитесь, что таймлайн сохранился.",
-          "Нажмите «Рендер финального видео» → задача в очереди → пройдите шаги тестового воркера → в проекте появится превью с пометкой об имитации.",
+          "Нажмите «Рендер финального видео» → задача в очереди → Windows-воркер рендерит её локально и загружает файл, а в проекте появляется результат с данными об обработке.",
           "Переключите язык на RU в шапке: дашборд и редактор меняются сразу и остаются на русском после перезагрузки.",
         ],
       },

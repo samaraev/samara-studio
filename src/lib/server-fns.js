@@ -3,8 +3,6 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { samaraToFreecut, freecutToSamara } from "@/lib/edl/freecut";
 import { ASPECT_PRESETS, createDemoEdl, createEmptyEdl, edlDurationFrames } from "@/lib/edl/samara";
-import { buildEditPlan } from "@/lib/ai/edit-pipeline";
-import { edlFromPlan } from "@/lib/ai/edl-from-plan";
 
 const ACTIVE_STATUSES = ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"];
 const MAX_CHECKPOINTS = 20;
@@ -32,17 +30,18 @@ export const listWorkspace = createServerFn({ method: "GET" })
   .middleware([requireUser])
   .handler(async ({ context }) => {
     const base44 = context.getBase44();
-    const [projectsPage, jobsPage, workersPage] = await Promise.all([
+    const [projectsPage, jobsPage, workerRecord] = await Promise.all([
       base44.entities.Project.list({ sort: "-updated_date", limit: 60 }),
       base44.entities.RenderJob.list({ sort: "-created_date", limit: 20 }),
-      base44.entities.Worker.list({ sort: "-last_seen_at", limit: 5 }),
+      readWorker(context.getBase44().asServiceRole),
     ]);
     const projects = asItems(projectsPage);
+    const isAdmin = context.user.role === "admin";
     return {
       projects,
       jobs: asItems(jobsPage),
-      worker: asItems(workersPage)[0] ?? null,
-      isAdmin: context.user.role === "admin",
+      worker: isAdmin ? workerRecord : workerSummary(workerRecord),
+      isAdmin,
       projectNames: Object.fromEntries(projects.map((p) => [p.id, p.name])),
     };
   });
@@ -65,11 +64,13 @@ export const getProjectWorkspace = createServerFn({ method: "GET" })
       base44.entities.ProjectVersion.filter({ project_id: project.id }, { sort: "-created_date", limit: 20 }),
       base44.entities.RenderJob.filter({ project_id: project.id }, { sort: "-created_date", limit: 10 }),
     ]);
+    const workerRecord = await readWorker(context.getBase44().asServiceRole);
     return {
       project,
       media: asItems(mediaPage),
       versions: asItems(versionsPage),
       jobs: asItems(jobsPage),
+      worker: context.user.role === "admin" ? workerRecord : workerSummary(workerRecord),
       isAdmin: context.user.role === "admin",
     };
   });
@@ -258,6 +259,7 @@ export const queueRenderJob = createServerFn({ method: "POST" })
       projectId: z.string().min(1),
       kind: z.enum(["ai_edit", "final_render"]),
       brief: z.string().max(4000).optional(),
+      priority: z.number().int().min(0).max(100).optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -290,8 +292,11 @@ export const queueRenderJob = createServerFn({ method: "POST" })
       project_id: project.id,
       kind: data.kind,
       status: "queued",
+      stage: "queued",
       progress: 0,
       engine: "production",
+      provider: "local_windows",
+      priority: context.user.role === "admin" ? data.priority ?? 0 : 0,
       brief,
       message: data.kind === "ai_edit" ? "Waiting for the worker to pick up the analysis." : "Waiting for the worker to pick up the render.",
       payload: {
@@ -400,6 +405,13 @@ export const runTestWorkerStep = createServerFn({ method: "POST" })
       ? jobs.find((candidate) => candidate.id === data.jobId)
       : jobs.find((candidate) => ACTIVE_STATUSES.includes(candidate.status));
     if (!job) return { job: null, message: "No active job." };
+    if (job.engine !== "test") {
+      return {
+        job,
+        message:
+          "The test worker only advances jobs created with engine=test. Production AI jobs belong to the local Windows machine.",
+      };
+    }
 
     const now = new Date().toISOString();
     const worker = { worker_id: "test-worker", engine: "test" };
@@ -550,148 +562,124 @@ export const saveWorkerHeartbeat = createServerFn({ method: "POST" })
     return null;
   });
 
-// The cloud AI edit. It runs in one request: transcribe the real uploaded audio, plan the cut
-// from that transcript, validate every segment against the real durations, then write the
-// FreeCut-shaped timeline and a recoverable version. No rendering happens here.
-export const runAiEdit = createServerFn({ method: "POST" })
+// Cloud AI processing is removed from this app. Customer AI jobs are claimed, analysed,
+// planned and rendered only by the owner's Windows machine through the worker API.
+
+async function readWorker(service) {
+  try {
+    const page = await service.entities.Worker.list({ sort: "-last_seen_at", limit: 1 });
+    return asItems(page)[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// What a customer may see about the processing machine: is it there, and is it paused.
+function workerSummary(worker) {
+  if (!worker) return null;
+  const lastSeen = worker.last_seen_at ? new Date(worker.last_seen_at).getTime() : 0;
+  return {
+    online: Date.now() - lastSeen < 90 * 1000,
+    paused: worker.paused === true,
+    status: worker.paused ? "paused" : worker.status ?? "offline",
+    model_status: worker.model_status ?? "unknown",
+    last_seen_at: worker.last_seen_at ?? null,
+    name: worker.name ?? "Windows worker",
+  };
+}
+
+export const getProcessingOverview = createServerFn({ method: "GET" })
   .middleware([requireUser])
-  .validator(z.object({ projectId: z.string().min(1), brief: z.string().max(4000).optional() }))
+  .handler(async ({ context }) => {
+    if (context.user.role !== "admin") {
+      throw new Error("Only the workspace operator can open the processing dashboard.");
+    }
+    const service = context.getBase44().asServiceRole;
+    const [workersPage, jobsPage, logsPage, projectsPage] = await Promise.all([
+      service.entities.Worker.list({ sort: "-last_seen_at", limit: 3 }),
+      service.entities.RenderJob.list({ sort: "-created_date", limit: 40 }),
+      service.entities.WorkerLog.list({ sort: "-created_date", limit: 60 }),
+      service.entities.Project.list({ sort: "-updated_date", limit: 100 }),
+    ]);
+    const worker = asItems(workersPage)[0] ?? null;
+    const jobs = asItems(jobsPage);
+    return {
+      worker,
+      summary: workerSummary(worker),
+      queue: jobs.filter((job) => ACTIVE_STATUSES.includes(job.status)),
+      recent: jobs.filter((job) => ["completed", "failed", "cancelled"].includes(job.status)).slice(0, 12),
+      logs: asItems(logsPage),
+      projectNames: Object.fromEntries(asItems(projectsPage).map((project) => [project.id, project.name])),
+    };
+  });
+
+export const setWorkerPaused = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ paused: z.boolean() }))
   .handler(async ({ data, context }) => {
-    const base44 = context.getBase44();
-    const project = await getOwnedProject(base44, data.projectId);
-
-    const media = asItems(
-      await base44.entities.MediaAsset.filter({ project_id: project.id }, { sort: "created_date", limit: 24 }),
-    );
-    const usable = media.filter((asset) => asset.kind === "video" || asset.kind === "audio");
-    if (!usable.length) {
-      throw new Error("Upload footage or audio before starting an AI edit.");
+    if (context.user.role !== "admin") {
+      throw new Error("Only the workspace operator can change processing.");
     }
-
-    const recent = asItems(
-      await base44.entities.RenderJob.filter({ project_id: project.id }, { sort: "-created_date", limit: 6 }),
-    );
-    if (recent.find((job) => ACTIVE_STATUSES.includes(job.status))) {
-      throw new Error("A job for this project is still running. Wait for it to finish or fail.");
-    }
-
-    const brief = (data.brief ?? project.ai_brief ?? "").slice(0, 4000);
-    const fps = project.fps || 30;
-    const language = project.language ?? "en";
-
-    const job = await base44.entities.RenderJob.create({
-      project_id: project.id,
-      kind: "ai_edit",
-      status: "analysing",
-      progress: 8,
-      engine: "cloud",
-      brief,
-      attempts: 1,
-      message: "Transcribing the uploaded audio.",
-      payload: {
-        projectId: project.id,
-        media: usable.map((asset) => ({
-          id: asset.id,
-          name: asset.name,
-          kind: asset.kind,
-          file_uri: asset.file_uri,
-          duration_seconds: asset.duration_seconds,
-        })),
-      },
+    const service = context.getBase44().asServiceRole;
+    const workers = asItems(await service.entities.Worker.list({ sort: "-last_seen_at", limit: 1 }));
+    const worker = workers[0];
+    if (!worker) throw new Error("The processing machine has not contacted the backend yet.");
+    return service.entities.Worker.update(worker.id, {
+      paused: data.paused,
+      status: data.paused ? "paused" : worker.status === "paused" ? "idle" : worker.status,
     });
-    await base44.entities.Project.update(project.id, { status: "analysing", ai_brief: brief });
+  });
 
-    try {
-      const { plan, planSource, transcriptSources } = await buildEditPlan({
-        base44,
-        project,
-        media: usable,
-        brief,
-        language,
-      });
-
-      await base44.entities.RenderJob.update(job.id, {
-        progress: 62,
-        message:
-          planSource === "transcript"
-            ? `Planning the cut from ${transcriptSources} transcribed source${transcriptSources === 1 ? "" : "s"}.`
-            : "No speech detected: pacing the cut from source durations and detected scenes.",
-      });
-
-      const edl = edlFromPlan({
-        name: project.name,
-        projectName: project.name,
-        aspectRatio: project.aspect_ratio,
-        fps,
-        language,
-        brief,
-        media: usable,
-        plan,
-      });
-
-      if (!edl.clips.length) {
-        throw new Error("The edit plan produced no clips. Check the uploaded media and try again.");
-      }
-
-      const { timeline, report } = samaraToFreecut(edl, { projectId: project.id, name: project.name });
-      const durationFrames = edlDurationFrames(edl);
-      const savedAt = new Date().toISOString();
-
-      await base44.entities.Project.update(project.id, {
-        freecut_project: timeline,
-        samara_edl: edl,
-        duration_frames: durationFrames,
-        duration_seconds: durationFrames / fps,
-        caption_count: edl.captions.length,
-        unsupported: [...(edl.unsupported ?? []), ...report],
-        status: "ready",
-        last_saved_at: savedAt,
-      });
-
-      const version = await base44.entities.ProjectVersion.create({
-        project_id: project.id,
-        label: planSource === "transcript" ? "AI edit · transcript" : "AI edit · paced",
-        kind: "ai_edit",
-        freecut_project: timeline,
-        samara_edl: edl,
-        duration_frames: durationFrames,
-        note:
-          planSource === "transcript"
-            ? "Cut planned from a cloud transcription of the uploaded audio."
-            : "No speech in the sources; cut paced from durations and detected scenes.",
-      });
-
-      const completedAt = new Date().toISOString();
-      await base44.entities.RenderJob.update(job.id, {
-        status: "completed",
-        progress: 100,
-        completed_at: completedAt,
-        cleaned_at: completedAt,
-        project_version_id: version.id,
-        result_is_simulated: false,
-        message:
-          planSource === "transcript"
-            ? `AI edit applied: ${edl.clips.length} clips and ${edl.captions.length} captions from a real transcript.`
-            : "AI edit applied: no speech found, the cut is paced from source durations.",
-      });
-
-      return {
-        jobId: job.id,
-        versionId: version.id,
-        clips: edl.clips.length,
-        captions: edl.captions.length,
-        planSource,
-        transcriptSources,
-        unsupported: edl.unsupported ?? [],
-      };
-    } catch (error) {
-      await base44.entities.RenderJob.update(job.id, {
-        status: "failed",
-        error: String(error?.message ?? error).slice(0, 1000),
-        message: "AI edit failed.",
-        cleaned_at: new Date().toISOString(),
-      }).catch(() => {});
-      await base44.entities.Project.update(project.id, { status: "failed" }).catch(() => {});
-      throw error;
+export const retryJob = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ jobId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    if (context.user.role !== "admin") {
+      throw new Error("Only the workspace operator can retry jobs.");
     }
+    const service = context.getBase44().asServiceRole;
+    const job = await service.entities.RenderJob.get(data.jobId);
+    if (!["failed", "cancelled"].includes(job.status)) {
+      throw new Error("Only failed or cancelled jobs can be requeued.");
+    }
+    await service.entities.Project.update(job.project_id, { status: "draft" }).catch(() => {});
+    return service.entities.RenderJob.update(job.id, {
+      status: "queued",
+      stage: "queued",
+      progress: 0,
+      attempts: 0,
+      claimed_at: null,
+      worker_id: "",
+      error: "",
+      cleaned_at: null,
+      message: "Requeued by the operator.",
+    });
+  });
+
+export const saveWorkerConfig = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      modelEndpoint: z.string().max(240).optional(),
+      modelId: z.string().max(120).optional(),
+      contextLength: z.number().int().min(512).max(200000).optional(),
+      timeoutSeconds: z.number().int().min(10).max(3600).optional(),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    if (context.user.role !== "admin") {
+      throw new Error("Only the workspace operator can configure processing.");
+    }
+    const service = context.getBase44().asServiceRole;
+    const workers = asItems(await service.entities.Worker.list({ sort: "-last_seen_at", limit: 1 }));
+    const worker = workers[0];
+    if (!worker) throw new Error("The processing machine has not contacted the backend yet.");
+    const config = {
+      ...(worker.config ?? {}),
+      ...(data.modelEndpoint !== undefined ? { model_endpoint: data.modelEndpoint } : {}),
+      ...(data.modelId !== undefined ? { model_id: data.modelId } : {}),
+      ...(data.contextLength !== undefined ? { context_length: data.contextLength } : {}),
+      ...(data.timeoutSeconds !== undefined ? { timeout_seconds: data.timeoutSeconds } : {}),
+    };
+    return service.entities.Worker.update(worker.id, { config });
   });

@@ -2,6 +2,9 @@
   "name": "Worker",
   "type": "object",
   "properties": {
+    "worker_id": {
+      "type": "string"
+    },
     "name": {
       "type": "string"
     },
@@ -25,13 +28,19 @@
       "enum": [
         "idle",
         "busy",
-        "offline"
+        "offline",
+        "paused"
       ],
       "enumColors": [
         "green",
         "yellow",
-        "gray"
+        "gray",
+        "purple"
       ]
+    },
+    "paused": {
+      "type": "boolean",
+      "default": false
     },
     "last_seen_at": {
       "type": "string",
@@ -43,15 +52,101 @@
     "jobs_completed": {
       "type": "number"
     },
+    "queue_depth": {
+      "type": "number"
+    },
     "capabilities": {
       "type": "array",
       "items": {
         "type": "string"
       }
+    },
+    "worker_version": {
+      "type": "string"
+    },
+    "model_id": {
+      "type": "string"
+    },
+    "model_endpoint": {
+      "type": "string"
+    },
+    "model_status": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "unreachable",
+        "unknown"
+      ],
+      "enumColors": [
+        "green",
+        "red",
+        "gray"
+      ],
+      "default": "unknown"
+    },
+    "model_latency_ms": {
+      "type": "number"
+    },
+    "gpu_name": {
+      "type": "string"
+    },
+    "gpu_memory_total_mb": {
+      "type": "number"
+    },
+    "gpu_memory_used_mb": {
+      "type": "number"
+    },
+    "gpu_utilization_pct": {
+      "type": "number"
+    },
+    "ram_total_mb": {
+      "type": "number"
+    },
+    "ram_used_mb": {
+      "type": "number"
+    },
+    "cpu_load_pct": {
+      "type": "number"
+    },
+    "disk_free_gb": {
+      "type": "number"
+    },
+    "rust_engine_version": {
+      "type": "string"
+    },
+    "ffmpeg_version": {
+      "type": "string"
+    },
+    "edl_version": {
+      "type": "string"
+    },
+    "transcription_engine": {
+      "type": "string"
+    },
+    "visual_engine": {
+      "type": "string"
+    },
+    "last_restart_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_success_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_error": {
+      "type": "string"
+    },
+    "config": {
+      "type": "object"
     }
   },
   "rls": {
-    "read": {},
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
     "create": {
       "user_condition": {
         "role": "admin"

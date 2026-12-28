@@ -25,7 +25,6 @@ import {
   deleteProject,
   getProjectWorkspace,
   queueRenderJob,
-  runAiEdit,
 } from "@/lib/server-fns";
 import { resolveMediaUrl } from "@/lib/storage/media-storage";
 import { formatDuration, useI18n } from "@/lib/i18n";
@@ -42,7 +41,6 @@ function ProjectPage() {
   const { t, lang, formatTimecode } = useI18n();
   const navigate = useNavigate();
   const load = useServerFn(getProjectWorkspace);
-  const aiEdit = useServerFn(runAiEdit);
   const queue = useServerFn(queueRenderJob);
   const removeMedia = useServerFn(deleteMedia);
   const removeProject = useServerFn(deleteProject);
@@ -104,11 +102,9 @@ function ProjectPage() {
   const startAi = async () => {
     setBusy("ai");
     try {
-      // One request: transcribe the uploaded audio, plan the cut, write the timeline.
-      const result = await aiEdit({ data: { projectId, brief } });
-      toast.success(
-        result.planSource === "transcript" ? t("toast.aiEditApplied") : t("toast.aiEditHeuristic"),
-      );
+      // Queued only. The job runs when the local Windows machine claims it.
+      await queue({ data: { projectId, kind: "ai_edit", brief } });
+      toast.success(t("project.detail.aiQueued"));
       reload();
     } catch (error) {
       toast.error(error?.message || t("toast.jobFailed"));
@@ -185,6 +181,10 @@ function ProjectPage() {
   }
 
   const media = workspace?.media ?? [];
+  const worker = workspace?.worker;
+  const workerOnline =
+    worker?.online === true ||
+    (worker?.last_seen_at ? Date.now() - new Date(worker.last_seen_at).getTime() < 90 * 1000 : false);
 
   return (
     <AppShell active="/">
@@ -303,6 +303,11 @@ function ProjectPage() {
                   {hasActiveJob ? t("project.detail.aiRunning") : t("project.detail.startAi")}
                 </Button>
               </div>
+              {hasActiveJob ? (
+                <p className="mt-1 text-[10.5px] text-amber-200/80">
+                  {workerOnline ? t("project.detail.aiRunning") : t("project.detail.waitingMachine")}
+                </p>
+              ) : null}
               {!media.length ? (
                 <p className="mt-1 text-[10.5px] text-primary/80">{t("project.detail.aiNoMedia")}</p>
               ) : null}
@@ -355,6 +360,41 @@ function ProjectPage() {
           </div>
 
           <aside className="space-y-5">
+            {project.processing_provider ? (
+              <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-3">
+                <h2 className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                  {t("project.detail.provenance")}
+                </h2>
+                <p className="text-[10.5px] leading-relaxed text-muted-foreground">
+                  {t("project.detail.processedBy")}
+                </p>
+                {workspace?.isAdmin ? (
+                  <div className="mt-2 space-y-0.5 text-[10.5px] text-muted-foreground">
+                    <p>
+                      {t("project.detail.provider")}: <span className="text-foreground/80">{project.processing_provider}</span>
+                    </p>
+                    <p>
+                      {t("project.detail.worker")}: <span className="text-foreground/80">{project.processing_worker_id || "—"}</span>
+                    </p>
+                    <p>
+                      {t("project.detail.model")}: <span className="text-foreground/80">{project.processing_model_id || "—"}</span>
+                    </p>
+                    <p>
+                      {t("project.detail.processedAt")}:{" "}
+                      <span className="text-foreground/80 mono-num">
+                        {project.processing_completed_at
+                          ? new Date(project.processing_completed_at).toLocaleString(
+                              lang === "ru" ? "ru-RU" : "en-GB",
+                              { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" },
+                            )
+                          : "—"}
+                      </span>
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-3">
               <h2 className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                 {t("project.detail.jobs")}

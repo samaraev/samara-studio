@@ -42,7 +42,14 @@
       ],
       "default": "queued"
     },
+    "stage": {
+      "type": "string"
+    },
     "progress": {
+      "type": "number",
+      "default": 0
+    },
+    "priority": {
       "type": "number",
       "default": 0
     },
@@ -66,7 +73,23 @@
       ],
       "default": "production"
     },
+    "provider": {
+      "type": "string",
+      "enum": [
+        "local_windows"
+      ],
+      "enumColors": [
+        "green"
+      ],
+      "default": "local_windows"
+    },
     "worker_id": {
+      "type": "string"
+    },
+    "worker_version": {
+      "type": "string"
+    },
+    "model_id": {
       "type": "string"
     },
     "claimed_at": {
@@ -99,6 +122,18 @@
     "attempts": {
       "type": "number",
       "default": 0
+    },
+    "source_asset_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "output_asset_id": {
+      "type": "string"
+    },
+    "provenance": {
+      "type": "object"
     }
   },
   "required": [

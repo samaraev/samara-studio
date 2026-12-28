@@ -1,29 +1,13 @@
-import { useServerFn } from "@tanstack/react-start";
-import { toast } from "sonner";
-import { PlayCircle, Wrench } from "lucide-react";
 import StatusBadge from "@/components/StatusBadge";
-import { Button } from "@/components/ui/button";
-import { runTestWorkerStep } from "@/lib/server-fns";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-export default function JobTimeline({ jobs, isAdmin, onChanged }) {
+export default function JobTimeline({ jobs }) {
   const { t, lang } = useI18n();
-  const step = useServerFn(runTestWorkerStep);
 
   if (!jobs?.length) {
     return <p className="text-[11.5px] text-muted-foreground">{t("dashboard.activity.empty")}</p>;
   }
-
-  const runStep = async (jobId) => {
-    try {
-      const result = await step({ data: { jobId } });
-      if (result?.job) toast.success(`${t("jobs.runTest")}: ${t(`status.${result.job.status}`)}`);
-      onChanged?.();
-    } catch (error) {
-      toast.error(error?.message || t("toast.jobFailed"));
-    }
-  };
 
   return (
     <ul className="space-y-2">
@@ -70,16 +54,6 @@ export default function JobTimeline({ jobs, isAdmin, onChanged }) {
           ) : null}
           {job.error ? <p className="mt-1 text-[10.5px] text-red-300">{job.error}</p> : null}
 
-          {isAdmin && ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"].includes(job.status) ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="mt-1 h-6 gap-1 px-1.5 text-[10px] text-muted-foreground"
-              onClick={() => runStep(job.id)}
-            >
-              <Wrench className="h-3 w-3" /> {t("jobs.runTest")}
-            </Button>
-          ) : null}
         </li>
       ))}
     </ul>
