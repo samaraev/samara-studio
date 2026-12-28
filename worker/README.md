@@ -60,6 +60,29 @@ python .\samara_worker.py .\config.json
 The first heartbeat creates the machine record in the app, after which the operator's
 Processing page shows it, its model status and its GPU.
 
+## Single diagnostic run (`--once`)
+
+`--once` heartbeats, claims exactly one job of an allowed kind, processes it, reports completion
+or failure, cleans up and exits. If nothing is queued it exits normally. Use it to prove the
+machine works before the continuous service is enabled.
+
+```powershell
+python .\samara_worker.py --once .\config.json
+```
+
+Exit code `0` means handled or nothing queued, `1` means the claim failed or the job did not
+complete. It never starts polling.
+
+## Which job kinds this worker claims
+
+`config.json` sets `claim_kinds`. The default is `["diagnostic"]`, so a worker with no production
+pipeline cannot take customer work. Every claim names the kind it wants and the backend filters
+on that kind in the database before leasing; the worker also refuses a job whose kind is not the
+one it asked for.
+
+Only add `ai_edit` or `final_render` once that pipeline has been implemented and tested locally.
+An unknown value stops the worker at startup with a clear message rather than being ignored.
+
 ## Diagnostic transcription test
 
 The Processing page has a **Diagnostic transcription test** panel. It uploads one short

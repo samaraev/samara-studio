@@ -9,8 +9,16 @@ It talks to Samara Studio outbound over HTTPS only:
 
     POST {base_url}/api/public-routes/worker     header  x-worker-token
 
-Actions used: heartbeat, claim, progress, complete, cleanup, fail, log.
-Renders are uploaded with the same endpoint as multipart/form-data.
+Actions used: heartbeat, claim, progress, complete, cleanup, fail, log, media_url,
+output_session, output_part.
+
+Every claim names the job kind it wants (`job_kind`), and the backend filters on that kind
+inside the database query before any job is leased. The worker never claims a job and then
+inspects its type: the kinds it may claim come from config.json (`claim_kinds`) and default to
+`diagnostic` only, so a worker without a production pipeline never takes customer work.
+
+`--once` runs a single interactive pass (heartbeat, one claim, process, report, clean up, exit)
+and is the safe way to prove the machine works before continuous processing is enabled.
 
 The Rust engine and the local model server are invoked through the absolute
 command templates in config.json. Nothing here guesses their interfaces: if a
@@ -20,6 +28,7 @@ never sent to a cloud provider.
 
 from __future__ import annotations
 
+import argparse
 import ctypes
 import json
 import logging
@@ -35,9 +44,12 @@ from pathlib import Path
 
 import requests
 
-WORKER_VERSION = "1.1.0"
+WORKER_VERSION = "1.2.0"
 MAX_SOURCES = 6
 STOP = {"requested": False}
+JOB_KINDS = ("ai_edit", "final_render", "diagnostic")
+# Safe default: a worker with no production pipeline enabled claims diagnostics only.
+DEFAULT_CLAIM_KINDS = ("diagnostic",)
 
 
 class JobCancelled(Exception):
@@ -52,17 +64,32 @@ def binary_health(path: str | None) -> str:
 
 # --------------------------------------------------------------------------- config
 
-def config_path() -> Path:
-    if len(sys.argv) > 1:
-        return Path(sys.argv[1]).expanduser().resolve()
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="samara_worker.py",
+        description="Samara Studio local processing worker. All AI work runs on this machine.",
+    )
+    parser.add_argument("config", nargs="?", help="Path to config.json (default: next to this file).")
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Heartbeat, claim one job of an allowed kind, process it, report, clean up and exit.",
+    )
+    return parser.parse_args(argv)
+
+
+def config_path(args: argparse.Namespace | None = None) -> Path:
+    candidate = getattr(args, "config", None) if args is not None else None
+    if candidate:
+        return Path(candidate).expanduser().resolve()
     env = os.environ.get("SAMARA_WORKER_CONFIG")
     if env:
         return Path(env).expanduser().resolve()
     return Path(__file__).with_name("config.json")
 
 
-def load_config() -> dict:
-    path = config_path()
+def load_config(path: Path | None = None) -> dict:
+    path = path or config_path()
     if not path.exists():
         raise SystemExit(f"Config not found: {path}. Copy config.example.json to config.json first.")
     with path.open("r", encoding="utf-8") as handle:
@@ -419,6 +446,43 @@ class Worker:
         self.work_root.mkdir(parents=True, exist_ok=True)
         self.started_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         self.jobs_completed = 0
+        self.last_job_failed = False
+
+    # -- claiming ----------------------------------------------------------
+    def allowed_kinds(self) -> list[str]:
+        """Job kinds this worker may claim. Defaults to diagnostic only."""
+        configured = self.config.get("claim_kinds", list(DEFAULT_CLAIM_KINDS))
+        if isinstance(configured, str):
+            configured = [configured]
+        kinds = [str(kind).strip() for kind in configured if str(kind).strip()]
+        unknown = [kind for kind in kinds if kind not in JOB_KINDS]
+        if unknown:
+            raise SystemExit(
+                f"config.json claim_kinds contains unknown kinds: {', '.join(unknown)}. "
+                f"Allowed values: {', '.join(JOB_KINDS)}."
+            )
+        return kinds or list(DEFAULT_CLAIM_KINDS)
+
+    def claim_next(self) -> dict | None:
+        """Asks for one job per allowed kind.
+
+        The kind travels in the request and the backend filters on it inside the database
+        query, before leasing. This worker therefore never claims a job of a kind it is not
+        enabled for, and never inspects a leased job's type to decide what to do with it.
+        """
+        for kind in self.allowed_kinds():
+            claimed = self.api.post({"action": "claim", "job_kind": kind, "telemetry": self.telemetry()})
+            job = claimed.get("job")
+            if not job:
+                continue
+            if job.get("kind") != kind:
+                # The contract says a filtered claim cannot hand back another kind. Refusing
+                # loudly is safer than processing work this machine is not enabled for.
+                raise RuntimeError(
+                    f"claim_kind_mismatch: asked for {kind}, the backend returned {job.get('kind')}"
+                )
+            return job
+        return None
 
     # -- telemetry ---------------------------------------------------------
     def telemetry(self) -> dict:
@@ -502,21 +566,28 @@ class Worker:
         return str(command[0]) if command else None
 
     # -- media -------------------------------------------------------------
-    def download(self, job: dict, work: Path) -> list[dict]:
+    def download(self, job: dict, work: Path, allow_refresh: bool = True) -> list[dict]:
         sources = []
         for index, asset in enumerate((job.get("payload", {}) or {}).get("media", [])[:MAX_SOURCES]):
             url = asset.get("url")
-            if not url:
+            if not url and allow_refresh:
                 # The signed URL can expire during a long job: ask the control plane for a fresh one.
+                # A diagnostic job has no project media rows, so media_url answers with an empty
+                # list. That empty answer is never treated as a successful refresh.
                 try:
                     refreshed = self.api.post(
                         {"action": "media_url", "jobId": job.get("id"), "mediaIds": [asset["id"]]}
                     )
-                    url = (refreshed.get("media") or [{}])[0].get("url")
+                    url = ((refreshed.get("media") or [{}])[0] or {}).get("url")
                 except Exception as error:  # noqa: BLE001 - reported as a missing URL below
                     raise RuntimeError(f"media_url_missing: {asset.get('name')} ({error})") from error
             if not url:
-                raise RuntimeError(f"media_url_missing: {asset.get('name')}")
+                if allow_refresh:
+                    raise RuntimeError(f"media_url_missing: {asset.get('name')}")
+                raise RuntimeError(
+                    f"media_url_missing: {asset.get('name')} (a {job.get('kind')} job carries no "
+                    "refreshable media; the signed URL in the job payload is the only source)"
+                )
             suffix = Path(asset.get("name") or f"source-{index}").suffix or ".mp4"
             target = work / f"source-{index}{suffix}"
             with requests.get(url, stream=True, timeout=900) as response:
@@ -880,6 +951,7 @@ class Worker:
     # -- job ---------------------------------------------------------------
     def run_job(self, job: dict) -> None:
         job_id = job["id"]
+        self.last_job_failed = False
         project = (job.get("payload", {}) or {}).get("project", {}) or {}
         brief = job.get("brief") or project.get("brief") or ""
         work = self.work_root / job_id
@@ -969,6 +1041,7 @@ class Worker:
                 self.log.warning("could not report the cancellation: %s", report_error)
         except Exception as error:  # noqa: BLE001 - every failure must be reported, never hidden
             message = str(error)[:900]
+            self.last_job_failed = True
             self.log.error("job %s failed: %s", job_id, message)
             try:
                 self.api.post(
@@ -1001,7 +1074,8 @@ class Worker:
     def process_diagnostic(self, job: dict, job_id: str, work: Path) -> None:
         """One audio file in, one transcript out: the smallest proof the local path works."""
         self.progress(job_id, "downloading", 15, "download", "Downloading the diagnostic audio.")
-        sources = self.download(job, work)
+        # The payload's signed URL is the only source for a diagnostic: media_url has no rows to sign.
+        sources = self.download(job, work, allow_refresh=False)
         source = sources[0]
         self.progress(job_id, "analysing", 40, "transcribe", "Transcribing with the local Whisper engine.")
         transcript = self.transcribe(source, source["path"], work)
@@ -1039,8 +1113,7 @@ class Worker:
                     time.sleep(poll)
                     continue
 
-                claimed = self.api.post({"action": "claim", "telemetry": self.telemetry()})
-                job = claimed.get("job")
+                job = self.claim_next()
                 if not job:
                     time.sleep(poll)
                     continue
@@ -1053,11 +1126,52 @@ class Worker:
             except Exception as error:  # noqa: BLE001
                 self.log.error("loop error: %s", error)
                 time.sleep(max(poll, 15))
+        # A stopped loop leaves the machine visible as idle, never stuck "busy" forever.
+        self._safe_heartbeat()
         self.log.info("worker stopped")
 
+    def _safe_heartbeat(self) -> None:
+        try:
+            self.heartbeat()
+        except Exception as error:  # noqa: BLE001
+            self.log.warning("heartbeat failed: %s", error)
 
-def main() -> None:
-    config = load_config()
+    def run_once(self) -> int:
+        """One interactive pass: heartbeat, one kind-filtered claim, process, report, exit.
+
+        Returns 0 when nothing was queued or the job was handled, 1 when the claim itself
+        failed or the job did not complete. No job is ever left leased without a report.
+        """
+        self.log.info("single run against %s (claim kinds: %s)", self.api.base, ", ".join(self.allowed_kinds()))
+        try:
+            self.apply_server_config(self.heartbeat().get("config"))
+        except Exception as error:  # noqa: BLE001
+            self.log.error("heartbeat failed: %s", error)
+            return 1
+
+        try:
+            job = self.claim_next()
+        except Exception as error:  # noqa: BLE001
+            self.log.error("could not claim a job: %s", error)
+            return 1
+
+        if not job:
+            self.log.info("no job of an allowed kind is queued; exiting")
+            self._safe_heartbeat()
+            return 0
+
+        self.log.info("claimed job %s (%s)", job["id"], job.get("kind"))
+        self.run_job(job)
+        self._safe_heartbeat()
+        if self.last_job_failed:
+            self.log.error("job %s did not complete; the failure was reported to the backend", job["id"])
+            return 1
+        return 0
+
+
+def main() -> int:
+    args = parse_args()
+    config = load_config(config_path(args))
     setup_logging(config)
 
     def stop(signum, _frame):
@@ -1068,8 +1182,11 @@ def main() -> None:
     signal.signal(signal.SIGTERM, stop)
 
     worker = Worker(config)
+    if args.once:
+        return worker.run_once()
     worker.run_forever()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

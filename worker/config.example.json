@@ -7,6 +7,7 @@
   "work_dir": "C:\\SamaraStudio\\work",
   "log_dir": "C:\\SamaraStudio\\logs",
   "poll_seconds": 10,
+  "claim_kinds": ["diagnostic"],
   "ffmpeg": "C:\\ffmpeg\\bin\\ffmpeg.exe",
   "ffprobe": "C:\\ffmpeg\\bin\\ffprobe.exe",
   "model": {
@@ -61,7 +62,7 @@
     ]
   },
   "versions": {
-    "worker": "1.1.0",
+    "worker": "1.2.0",
     "rust_engine": "",
     "edl": "1",
     "transcription": "whisper.cpp ggml-base",
