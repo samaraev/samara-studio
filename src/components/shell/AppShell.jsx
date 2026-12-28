@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { LogOut, Clapperboard, ListChecks, FileText, Server } from "lucide-react";
+import { LogOut, Clapperboard, ListChecks, FileText, Server, ClipboardCheck } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,12 @@ export default function AppShell({ children, active }) {
   const nav = [
     { key: "nav.projects", to: "/", icon: Clapperboard },
     { key: "nav.jobs", to: "/jobs", icon: ListChecks },
-    ...(user?.role === "admin" ? [{ key: "nav.processing", to: "/processing", icon: Server }] : []),
+    ...(user?.role === "admin"
+      ? [
+          { key: "nav.processing", to: "/processing", icon: Server },
+          { key: "nav.audit", to: "/audit", icon: ClipboardCheck },
+        ]
+      : []),
     { key: "nav.report", to: "/report", icon: FileText },
   ];
 

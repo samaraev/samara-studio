@@ -14,6 +14,11 @@ export const dictionary = {
     "nav.projects": "Projects",
     "nav.jobs": "Job queue",
     "nav.report": "Build report",
+    "nav.audit": "Pre-install audit",
+    "audit.title": "Pre-installation audit",
+    "audit.subtitle":
+      "What the backend enforces today, what the Windows machine must provide, and what still blocks the first real job.",
+    "audit.operatorOnly": "Only the workspace operator can read this audit.",
     "nav.signout": "Sign out",
     "nav.language": "Language",
 
@@ -385,6 +390,11 @@ export const dictionary = {
     "nav.projects": "Проекты",
     "nav.jobs": "Очередь задач",
     "nav.report": "Отчёт о сборке",
+    "nav.audit": "Аудит перед установкой",
+    "audit.title": "Аудит перед установкой",
+    "audit.subtitle":
+      "Что бэкенд обеспечивает уже сейчас, что должна предоставить машина с Windows и что ещё блокирует первое реальное задание.",
+    "audit.operatorOnly": "Этот аудит доступен только оператору рабочего пространства.",
     "nav.signout": "Выйти",
     "nav.language": "Язык",
 
