@@ -85,6 +85,8 @@ export const createProject = createServerFn({ method: "POST" })
       aspect_ratio: z.enum(["16:9", "9:16", "1:1", "4:5"]).default("16:9"),
       content_type: z.enum(["social", "interview", "course", "event"]).optional(),
       language: z.enum(["en", "ru"]).default("en"),
+      preset: z.string().max(40).optional(),
+      edit_settings: z.object({}).passthrough().optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -97,6 +99,8 @@ export const createProject = createServerFn({ method: "POST" })
     const project = await base44.entities.Project.create({
       name,
       mode: data.mode,
+      preset: data.preset,
+      edit_settings: data.edit_settings,
       status: "draft",
       aspect_ratio: data.aspect_ratio,
       content_type: data.content_type,
@@ -126,6 +130,8 @@ export const updateProject = createServerFn({ method: "POST" })
         name: z.string().max(160).optional(),
         description: z.string().max(2000).optional(),
         ai_brief: z.string().max(4000).optional(),
+        preset: z.string().max(40).optional(),
+        edit_settings: z.object({}).passthrough().optional(),
         aspect_ratio: z.enum(["16:9", "9:16", "1:1", "4:5"]).optional(),
         content_type: z.enum(["social", "interview", "course", "event"]).optional(),
         language: z.enum(["en", "ru"]).optional(),
@@ -234,6 +240,9 @@ export const deleteMedia = createServerFn({ method: "POST" })
     const base44 = context.getBase44();
     const asset = await base44.entities.MediaAsset.get(data.mediaId);
     await getOwnedProject(base44, asset.project_id);
+    // Remove the object too, so deleting a clip actually frees the storage it held.
+    const { deleteStoredObjects } = await import("@/lib/storage/service.server");
+    await deleteStoredObjects([asset.file_uri]).catch(() => ({ deleted: 0 }));
     await base44.entities.MediaAsset.delete(asset.id);
     return { deleted: true };
   });
@@ -244,6 +253,11 @@ export const deleteProject = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
     const project = await getOwnedProject(base44, data.projectId);
+    const assets = asItems(await base44.entities.MediaAsset.filter({ project_id: project.id }, { limit: 200 }));
+    const { deleteStoredObjects } = await import("@/lib/storage/service.server");
+    await deleteStoredObjects([...assets.map((asset) => asset.file_uri), project.preview_uri]).catch(() => ({
+      deleted: 0,
+    }));
     await Promise.all([
       base44.entities.MediaAsset.deleteMany({ project_id: project.id }),
       base44.entities.RenderJob.deleteMany({ project_id: project.id }),
@@ -308,6 +322,8 @@ export const queueRenderJob = createServerFn({ method: "POST" })
         brief,
         edl: project.samara_edl,
         freecut_project: project.freecut_project,
+        preset: project.preset ?? "",
+        settings: project.edit_settings ?? {},
         media: media.map((asset) => ({
           id: asset.id,
           name: asset.name,

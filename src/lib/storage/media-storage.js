@@ -7,6 +7,7 @@
 //   the app's own server function so no credential reaches the browser.
 
 import { base44 } from "@/api/base44Client";
+import { signMediaUri } from "@/lib/storage-fns";
 
 export const STORAGE_INTERFACE_VERSION = 1;
 
@@ -44,13 +45,22 @@ export function getMediaStorage() {
   return base44PrivateStorage;
 }
 
-export async function resolveMediaUrl(uri, cache) {
+// Objects in the private bucket are signed server-side with an ownership check, so a signed
+// URL can only be minted for a file that belongs to the caller's project.
+export async function resolveMediaUrl(uri, cache, projectId) {
   if (!uri) return null;
   if (cache?.has(uri)) {
     const entry = cache.get(uri);
     if (entry.expiresAt > Date.now()) return entry.url;
   }
-  const { url } = await getMediaStorage().sign(uri);
+  let url = null;
+  if (String(uri).startsWith("s3://")) {
+    if (!projectId) throw new Error("A project is required to open a stored file.");
+    const result = await signMediaUri({ data: { projectId, uri } });
+    url = result?.url ?? null;
+  } else {
+    ({ url } = await getMediaStorage().sign(uri));
+  }
   if (url && cache) cache.set(uri, { url, expiresAt: Date.now() + 12 * 60 * 1000 });
   return url;
 }

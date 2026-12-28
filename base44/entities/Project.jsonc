@@ -20,6 +20,12 @@
       ],
       "default": "manual"
     },
+    "preset": {
+      "type": "string"
+    },
+    "edit_settings": {
+      "type": "object"
+    },
     "status": {
       "type": "string",
       "enum": [

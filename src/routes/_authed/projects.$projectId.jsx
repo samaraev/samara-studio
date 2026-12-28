@@ -4,39 +4,38 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   ArrowLeft,
-  Copy,
   Download,
+  FileText,
   Film,
   Loader2,
   Music,
-  Play,
+  RefreshCw,
   Sparkles,
   Trash2,
+  Wand2,
 } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
 import StatusBadge from "@/components/StatusBadge";
 import MediaUploader from "@/components/project/MediaUploader";
 import JobTimeline from "@/components/project/JobTimeline";
 import VersionList from "@/components/project/VersionList";
+import ProgressStages from "@/components/project/ProgressStages";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  deleteMedia,
-  deleteProject,
-  getProjectWorkspace,
-  queueRenderJob,
-} from "@/lib/server-fns";
-import { resolveMediaUrl } from "@/lib/storage/media-storage";
+import { deleteMedia, deleteProject, getProjectWorkspace, queueRenderJob } from "@/lib/server-fns";
+import { signProjectOutput } from "@/lib/storage-fns";
+import { formatBytes } from "@/lib/storage/limits";
+import { presetById } from "@/lib/edit/presets";
 import { formatDuration, useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/projects/$projectId")({
-  head: () => ({ meta: [{ title: "Project — Samara Studio" }] }),
-  component: ProjectPage,
+  head: () => ({ meta: [{ title: "Your video — Samara Studio" }] }),
+  component: VideoPage,
 });
 
 const ACTIVE = ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"];
 
-function ProjectPage() {
+function VideoPage() {
   const { projectId } = Route.useParams();
   const { t, lang, formatTimecode } = useI18n();
   const navigate = useNavigate();
@@ -44,11 +43,13 @@ function ProjectPage() {
   const queue = useServerFn(queueRenderJob);
   const removeMedia = useServerFn(deleteMedia);
   const removeProject = useServerFn(deleteProject);
+  const signOutput = useServerFn(signProjectOutput);
 
   const [workspace, setWorkspace] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
-  const [brief, setBrief] = useState("");
+  const [adjustment, setAdjustment] = useState("");
+  const [showAdjust, setShowAdjust] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [busy, setBusy] = useState("");
 
@@ -60,7 +61,6 @@ function ProjectPage() {
       .then((data) => {
         if (cancelled) return;
         setWorkspace(data);
-        setBrief(data?.project?.ai_brief ?? "");
         setLoading(false);
       })
       .catch(() => {
@@ -73,7 +73,10 @@ function ProjectPage() {
 
   const project = workspace?.project;
   const jobs = workspace?.jobs ?? [];
-  const hasActiveJob = jobs.some((job) => ACTIVE.includes(job.status));
+  const activeJob = jobs.find((job) => ACTIVE.includes(job.status));
+  const hasActiveJob = Boolean(activeJob);
+  const latestJob = jobs[0];
+  const transcriptJob = jobs.find((job) => job.result_transcript);
 
   useEffect(() => {
     if (!hasActiveJob) return undefined;
@@ -87,9 +90,9 @@ function ProjectPage() {
       setPreviewUrl(null);
       return undefined;
     }
-    resolveMediaUrl(project.preview_uri)
-      .then((url) => {
-        if (!cancelled) setPreviewUrl(url);
+    signOutput({ data: { projectId } })
+      .then((result) => {
+        if (!cancelled) setPreviewUrl(result?.url ?? null);
       })
       .catch(() => {
         if (!cancelled) setPreviewUrl(null);
@@ -97,31 +100,17 @@ function ProjectPage() {
     return () => {
       cancelled = true;
     };
-  }, [project?.preview_uri]);
+  }, [project?.preview_uri, projectId, signOutput]);
 
-  const startAi = async () => {
-    setBusy("ai");
+  const runJob = async (kind, brief, label) => {
+    setBusy(label);
     try {
-      // Queued only. The job runs when the local Windows machine claims it.
-      await queue({ data: { projectId, kind: "ai_edit", brief } });
+      await queue({ data: { projectId, kind, brief } });
       toast.success(t("project.detail.aiQueued"));
       reload();
     } catch (error) {
       toast.error(error?.message || t("toast.jobFailed"));
       reload();
-    } finally {
-      setBusy("");
-    }
-  };
-
-  const startRender = async () => {
-    setBusy("render");
-    try {
-      await queue({ data: { projectId, kind: "final_render" } });
-      toast.success(t("toast.jobQueued"));
-      reload();
-    } catch (error) {
-      toast.error(error?.message || t("toast.jobFailed"));
     } finally {
       setBusy("");
     }
@@ -144,15 +133,6 @@ function ProjectPage() {
       navigate({ to: "/" });
     } catch (error) {
       toast.error(error?.message || t("toast.saveFailed"));
-    }
-  };
-
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}/projects/${projectId}`);
-      toast.success(t("toast.copied"));
-    } catch {
-      /* clipboard unavailable */
     }
   };
 
@@ -185,83 +165,187 @@ function ProjectPage() {
   const workerOnline =
     worker?.online === true ||
     (worker?.last_seen_at ? Date.now() - new Date(worker.last_seen_at).getTime() < 90 * 1000 : false);
+  const preset = project.preset ? presetById(project.preset) : null;
+  const hasOutput = Boolean(project.preview_uri);
 
   return (
     <AppShell active="/">
       <div className="rise">
+        <Link to="/" className="mb-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-3 w-3" /> {t("nav.videos")}
+        </Link>
+
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <Link to="/" className="mb-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground">
-              <ArrowLeft className="h-3 w-3" /> {t("nav.projects")}
-            </Link>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-[22px] font-semibold tracking-[-0.01em]">{project.name}</h1>
               <StatusBadge status={project.status} />
               <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-muted-foreground mono-num">
                 {project.aspect_ratio}
               </span>
-              <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                {project.mode === "ai" ? t("dashboard.filters.ai") : t("dashboard.filters.manual")}
-              </span>
+              {preset ? (
+                <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  {t(preset.labelKey)}
+                </span>
+              ) : null}
             </div>
             <p className="mt-1 text-[11px] text-muted-foreground">
               {t("project.detail.duration")}:{" "}
-              <span className="mono-num">
-                {formatTimecode(project.duration_frames ?? 0, project.fps ?? 30)}
-              </span>
-              {project.last_saved_at
-                ? ` · ${t("project.detail.lastSaved")} ${new Date(project.last_saved_at).toLocaleString(
-                    lang === "ru" ? "ru-RU" : "en-GB",
-                    { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" },
-                  )}`
-                : ""}
+              <span className="mono-num">{formatTimecode(project.duration_frames ?? 0, project.fps ?? 30)}</span>
             </p>
           </div>
-
           <div className="flex flex-wrap items-center gap-2">
-            <Button asChild size="sm" className="gap-1.5">
+            <Button asChild size="sm" variant="outline" className="gap-1.5">
               <Link to="/editor/$projectId" params={{ projectId }}>
-                <Film className="h-3.5 w-3.5" /> {t("project.detail.editTimeline")}
+                <Film className="h-3.5 w-3.5" /> {t("delivery.advanced")}
               </Link>
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="gap-1.5"
-              onClick={startRender}
-              disabled={busy === "render" || hasActiveJob}
-            >
-              {busy === "render" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-              {hasActiveJob ? t("project.detail.renderQueued") : t("project.detail.render")}
-            </Button>
-            <button
-              type="button"
-              onClick={copyLink}
-              title={t("common.copyLink")}
-              className="rounded p-1.5 text-muted-foreground hover:bg-white/5 hover:text-foreground"
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </button>
+            {hasOutput ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="gap-1.5"
+                onClick={() => runJob("ai_edit", project.ai_brief ?? "", "regen")}
+                disabled={busy === "regen" || hasActiveJob}
+              >
+                {busy === "regen" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                {t("delivery.regenerate")}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                className="gap-1.5"
+                onClick={() => runJob("ai_edit", project.ai_brief ?? "", "create")}
+                disabled={busy === "create" || hasActiveJob || !media.length}
+              >
+                {busy === "create" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {t("delivery.createVideo")}
+              </Button>
+            )}
           </div>
         </div>
 
         <div className="mt-7 grid gap-7 lg:grid-cols-[1fr_320px]">
-          <div className="space-y-7">
+          <div className="space-y-6">
+            <section>
+              {previewUrl ? (
+                <div className="overflow-hidden rounded-lg border hairline bg-black">
+                  <video src={previewUrl} controls className="max-h-[460px] w-full" />
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t hairline px-3 py-2">
+                    <span className="text-[10.5px] text-muted-foreground">
+                      {project.preview_is_simulated ? t("project.detail.preview.testWorker") : t("delivery.ready")}
+                      {latestJob?.result_size_bytes ? ` · ${formatBytes(latestJob.result_size_bytes)}` : ""}
+                    </span>
+                    <a
+                      href={previewUrl}
+                      download
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-1 text-[11px] text-primary hover:underline"
+                    >
+                      <Download className="h-3 w-3" /> {t("delivery.download")}
+                    </a>
+                  </div>
+                </div>
+              ) : activeJob ? (
+                <div className="grid place-items-center rounded-lg border border-dashed hairline py-12 text-center">
+                  <div>
+                    <Loader2 className="mx-auto h-5 w-5 animate-spin text-primary" />
+                    <p className="mt-2 text-[12px] font-medium">{t("delivery.working")}</p>
+                    <p className="mt-1 max-w-xs text-[11px] leading-relaxed text-muted-foreground">
+                      {t("delivery.workingBody")}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid place-items-center rounded-lg border border-dashed hairline py-12 text-center">
+                  <div>
+                    <Sparkles className="mx-auto h-5 w-5 text-primary" />
+                    <p className="mt-2 text-[12px] font-medium">{t("delivery.empty")}</p>
+                    <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-muted-foreground">
+                      {t("delivery.emptyBody")}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {activeJob ? <ProgressStages job={activeJob} workerOnline={workerOnline} /> : null}
+
+            <section className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => setShowAdjust((value) => !value)}
+                disabled={!hasOutput}
+              >
+                <Wand2 className="h-3.5 w-3.5" /> {t("delivery.adjust")}
+              </Button>
+              {transcriptJob ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  onClick={() => {
+                    const blob = new Blob([transcriptJob.result_transcript], { type: "text/plain" });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.href = url;
+                    link.download = `${project.name}-transcript.txt`;
+                    link.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  <FileText className="h-3.5 w-3.5" /> {t("delivery.transcript")}
+                </Button>
+              ) : null}
+            </section>
+
+            {showAdjust ? (
+              <section className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-3">
+                <p className="text-[11px] font-medium">{t("delivery.adjustTitle")}</p>
+                <Textarea
+                  value={adjustment}
+                  onChange={(event) => setAdjustment(event.target.value)}
+                  placeholder={t("delivery.adjustPlaceholder")}
+                  className="mt-1.5 min-h-[72px] bg-white/[0.03] text-[12px]"
+                />
+                <Button
+                  size="sm"
+                  className="mt-2 gap-1.5"
+                  disabled={!adjustment.trim() || hasActiveJob || busy === "adjust"}
+                  onClick={() =>
+                    runJob("ai_edit", `${project.ai_brief ?? ""}\nAdjustment: ${adjustment}`.trim(), "adjust")
+                  }
+                >
+                  {busy === "adjust" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  {t("delivery.applyAdjust")}
+                </Button>
+              </section>
+            ) : null}
+
             <section>
               <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                 {t("project.detail.media")}
               </h2>
               <MediaUploader projectId={projectId} onUploaded={reload} />
-              {!media.length ? (
-                <p className="mt-2 text-[11px] text-muted-foreground">{t("project.detail.noMedia")}</p>
-              ) : (
+              {media.length ? (
                 <ul className="mt-3 space-y-1.5">
                   {media.map((asset) => {
                     const Icon = asset.kind === "audio" ? Music : Film;
                     return (
-                      <li key={asset.id} className="flex items-center gap-2 rounded border hairline bg-white/[0.02] px-2 py-1.5">
+                      <li
+                        key={asset.id}
+                        className="flex items-center gap-2 rounded border hairline bg-white/[0.02] px-2 py-1.5"
+                      >
                         <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
                         <span className="min-w-0 flex-1 truncate text-[11.5px]">{asset.name}</span>
+                        {asset.size_bytes ? (
+                          <span className="shrink-0 text-[10px] text-muted-foreground mono-num">
+                            {formatBytes(asset.size_bytes)}
+                          </span>
+                        ) : null}
                         <span className="shrink-0 text-[10px] text-muted-foreground mono-num">
                           {formatDuration(asset.duration_seconds, lang)}
                         </span>
@@ -276,69 +360,8 @@ function ProjectPage() {
                     );
                   })}
                 </ul>
-              )}
-            </section>
-
-            <section>
-              <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                {t("project.detail.aiPrefs")}
-              </h2>
-              <Textarea
-                value={brief}
-                onChange={(event) => setBrief(event.target.value)}
-                placeholder={t("project.detail.aiBriefPlaceholder")}
-                className="min-h-[86px] bg-white/[0.03] text-[12.5px]"
-              />
-              <div className="mt-1.5 flex items-center justify-between gap-3">
-                <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-                  {t("project.detail.aiBriefHint")}
-                </p>
-                <Button
-                  size="sm"
-                  className="shrink-0 gap-1.5"
-                  onClick={startAi}
-                  disabled={busy === "ai" || hasActiveJob || !media.length}
-                >
-                  {busy === "ai" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                  {hasActiveJob ? t("project.detail.aiRunning") : t("project.detail.startAi")}
-                </Button>
-              </div>
-              {hasActiveJob ? (
-                <p className="mt-1 text-[10.5px] text-amber-200/80">
-                  {workerOnline ? t("project.detail.aiRunning") : t("project.detail.waitingMachine")}
-                </p>
-              ) : null}
-              {!media.length ? (
-                <p className="mt-1 text-[10.5px] text-primary/80">{t("project.detail.aiNoMedia")}</p>
-              ) : null}
-            </section>
-
-            <section>
-              <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                {t("project.detail.preview")}
-              </h2>
-              {previewUrl ? (
-                <div className="overflow-hidden rounded-lg border hairline bg-black">
-                  <video src={previewUrl} controls className="max-h-[420px] w-full" />
-                  <div className="flex items-center justify-between gap-2 border-t hairline px-3 py-2">
-                    <span className="text-[10.5px] text-muted-foreground">
-                      {project.preview_is_simulated ? t("project.detail.preview.testWorker") : t("project.detail.preview")}
-                    </span>
-                    <a
-                      href={previewUrl}
-                      download
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-1 text-[10.5px] text-primary hover:underline"
-                    >
-                      <Download className="h-3 w-3" /> {t("project.detail.download")}
-                    </a>
-                  </div>
-                </div>
               ) : (
-                <div className="grid place-items-center rounded-lg border border-dashed hairline py-10">
-                  <p className="text-[11.5px] text-muted-foreground">{t("project.detail.preview.empty")}</p>
-                </div>
+                <p className="mt-2 text-[11px] text-muted-foreground">{t("project.detail.noMedia")}</p>
               )}
             </section>
 
@@ -347,7 +370,6 @@ function ProjectPage() {
                 <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary/90">
                   {t("project.detail.unsupported")}
                 </h2>
-                <p className="mt-1 text-[10.5px] text-muted-foreground">{t("project.detail.unsupportedBody")}</p>
                 <ul className="mt-1.5 space-y-0.5">
                   {project.unsupported.map((note, index) => (
                     <li key={index} className="text-[10.5px] leading-relaxed text-foreground/70">
@@ -360,41 +382,6 @@ function ProjectPage() {
           </div>
 
           <aside className="space-y-5">
-            {project.processing_provider ? (
-              <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-3">
-                <h2 className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  {t("project.detail.provenance")}
-                </h2>
-                <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-                  {t("project.detail.processedBy")}
-                </p>
-                {workspace?.isAdmin ? (
-                  <div className="mt-2 space-y-0.5 text-[10.5px] text-muted-foreground">
-                    <p>
-                      {t("project.detail.provider")}: <span className="text-foreground/80">{project.processing_provider}</span>
-                    </p>
-                    <p>
-                      {t("project.detail.worker")}: <span className="text-foreground/80">{project.processing_worker_id || "—"}</span>
-                    </p>
-                    <p>
-                      {t("project.detail.model")}: <span className="text-foreground/80">{project.processing_model_id || "—"}</span>
-                    </p>
-                    <p>
-                      {t("project.detail.processedAt")}:{" "}
-                      <span className="text-foreground/80 mono-num">
-                        {project.processing_completed_at
-                          ? new Date(project.processing_completed_at).toLocaleString(
-                              lang === "ru" ? "ru-RU" : "en-GB",
-                              { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" },
-                            )
-                          : "—"}
-                      </span>
-                    </p>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
             <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-3">
               <h2 className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                 {t("project.detail.jobs")}
@@ -408,6 +395,29 @@ function ProjectPage() {
               </h2>
               <VersionList versions={workspace?.versions ?? []} onRestored={reload} />
             </div>
+
+            {project.processing_provider ? (
+              <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-3">
+                <h2 className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                  {t("project.detail.provenance")}
+                </h2>
+                <p className="text-[10.5px] leading-relaxed text-muted-foreground">
+                  {t("project.detail.processedBy")}
+                </p>
+                {workspace?.isAdmin ? (
+                  <div className="mt-2 space-y-0.5 text-[10.5px] text-muted-foreground">
+                    <p>
+                      {t("project.detail.worker")}:{" "}
+                      <span className="text-foreground/80">{project.processing_worker_id || "—"}</span>
+                    </p>
+                    <p>
+                      {t("project.detail.model")}:{" "}
+                      <span className="text-foreground/80">{project.processing_model_id || "—"}</span>
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             <button
               type="button"

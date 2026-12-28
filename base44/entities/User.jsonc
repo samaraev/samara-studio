@@ -1,17 +1,10 @@
 {
+  "name": "User",
+  "type": "object",
   "properties": {
-    "role": {
-      "type": "string",
-      "description": "The role of the user in the app",
-      "enum": [
-        "admin",
-        "user"
-      ]
+    "editing_defaults": {
+      "type": "object"
     }
   },
-  "required": [
-    "role"
-  ],
-  "name": "User",
-  "type": "object"
+  "required": []
 }

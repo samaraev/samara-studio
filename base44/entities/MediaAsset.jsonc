@@ -21,7 +21,33 @@
         "gray"
       ]
     },
+    "source": {
+      "type": "string",
+      "enum": [
+        "upload",
+        "render",
+        "transcript"
+      ],
+      "enumColors": [
+        "blue",
+        "green",
+        "gray"
+      ],
+      "default": "upload"
+    },
     "file_uri": {
+      "type": "string"
+    },
+    "storage_key": {
+      "type": "string"
+    },
+    "storage_provider": {
+      "type": "string"
+    },
+    "upload_session_id": {
+      "type": "string"
+    },
+    "checksum": {
       "type": "string"
     },
     "mime_type": {

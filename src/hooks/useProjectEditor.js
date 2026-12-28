@@ -104,7 +104,7 @@ export function useProjectEditor(projectId) {
         await Promise.all(
           (workspace.media ?? []).map(async (asset) => {
             try {
-              urls[asset.id] = await resolveMediaUrl(asset.file_uri, urlCache.current);
+              urls[asset.id] = await resolveMediaUrl(asset.file_uri, urlCache.current, projectId);
             } catch {
               urls[asset.id] = null;
             }
@@ -113,7 +113,7 @@ export function useProjectEditor(projectId) {
         if (!cancelled) setMediaUrls(urls);
         if (workspace.project.preview_uri && !cancelled) {
           try {
-            setPreviewUrl(await resolveMediaUrl(workspace.project.preview_uri, urlCache.current));
+            setPreviewUrl(await resolveMediaUrl(workspace.project.preview_uri, urlCache.current, projectId));
           } catch {
             setPreviewUrl(null);
           }

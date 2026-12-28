@@ -1,0 +1,79 @@
+{
+  "name": "StorageSettings",
+  "type": "object",
+  "properties": {
+    "max_file_bytes": {
+      "type": "number",
+      "default": 21474836480
+    },
+    "max_project_bytes": {
+      "type": "number",
+      "default": 107374182400
+    },
+    "max_files_per_project": {
+      "type": "number",
+      "default": 50
+    },
+    "max_output_bytes": {
+      "type": "number",
+      "default": 21474836480
+    },
+    "max_customer_bytes": {
+      "type": "number",
+      "default": 536870912000
+    },
+    "allowed_formats": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "signed_url_seconds": {
+      "type": "number",
+      "default": 3600
+    },
+    "part_size_bytes": {
+      "type": "number",
+      "default": 67108864
+    },
+    "retention_days": {
+      "type": "number",
+      "default": 30
+    },
+    "provider_override": {
+      "type": "string"
+    },
+    "bucket_override": {
+      "type": "string"
+    },
+    "endpoint_override": {
+      "type": "string"
+    },
+    "region_override": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

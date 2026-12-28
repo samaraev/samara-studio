@@ -4,7 +4,7 @@
 **Worker endpoint:** `POST https://samara-edit-flow.base44.app/api/public-routes/worker`
 **Machine:** Windows 11, RTX 5070 Ti Laptop 12 GB, 32 GB RAM, Rust worker at `C:\SamaraStudio`
 **Local engines:** whisper.cpp (CPU), Basalt on `http://127.0.0.1:8080/v1`, FFmpeg
-**Document version:** 3, 28 December 2026 (adds `job_kind` to `claim`)
+**Document version:** 4, 28 December 2026 (adds the direct-to-bucket storage plane)
 
 No secret values appear in this document. Only secret names.
 
@@ -255,7 +255,7 @@ Pushes log lines without a state change.
 }
 ```
 
-### 3.9 `upload` (multipart)
+### 3.9 `upload` (multipart, legacy small files)
 ```text
 POST /api/public-routes/worker
 x-worker-token: <WORKER_TOKEN>
@@ -263,7 +263,76 @@ content-type: multipart/form-data; boundary=...
 
 fields: action=upload, jobId=<id>, worker_id=<id>, file=<binary>
 ```
-The file is stored privately. Maximum 90 MB per request.
+The file is stored privately. Maximum 90 MB per request. Kept for transcripts and small
+artifacts; renders use `output_session` below, which has no such ceiling.
+
+### 3.10 `media_url` — refresh signed download URLs
+```json
+{ "action": "media_url", "worker_id": "samara-win-01", "jobId": "6a1f...", "mediaIds": ["asset-a"] }
+```
+Returns the same `media` array as `claim` (fresh one-hour URLs). Omit `mediaIds` for every asset of
+the job's project. The job must be claimed by this worker, otherwise `403 job_not_yours`.
+
+### 3.11 `output_session` — start a direct render upload
+```json
+{
+  "action": "output_session",
+  "worker_id": "samara-win-01",
+  "jobId": "6a1f...",
+  "size": 4200000000,
+  "filename": "render.mp4",
+  "content_type": "video/mp4"
+}
+```
+Response when object storage is configured:
+```json
+{
+  "mode": "multipart",
+  "sessionId": "rec...",
+  "key": "renders/<projectId>/<jobId>-1a2b3c4d.mp4",
+  "uploadId": "...",
+  "partSize": 67108864,
+  "partsTotal": 63,
+  "parts": [ { "partNumber": 1, "url": "https://…signed PUT…" } ],
+  "expiresIn": 3600
+}
+```
+Only the first 25 part URLs are returned; ask for the rest with `output_part`.
+Response when storage is not configured:
+```json
+{ "mode": "legacy", "reason": "storage_not_configured", "message": "Large renders need object storage. Missing secrets: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY." }
+```
+The worker then falls back to `upload` and logs a warning. `413 output_too_large` when the render
+exceeds the configured maximum render size. `409 job_closed` for a finished or cancelled job.
+
+### 3.12 `output_part` — fresh URL for one part
+```json
+{ "action": "output_part", "worker_id": "samara-win-01", "jobId": "6a1f...", "key": "renders/…", "uploadId": "…", "partNumber": 26 }
+```
+Returns `{ "partNumber": 26, "url": "…" }`. The key must start with `renders/<projectId>/` of the
+job's own project, otherwise `422 invalid_output_key`.
+
+### 3.13 Completing with a direct upload
+```json
+{
+  "action": "complete",
+  "worker_id": "samara-win-01",
+  "jobId": "6a1f...",
+  "output": {
+    "key": "renders/<projectId>/<jobId>-1a2b3c4d.mp4",
+    "uploadId": "…",
+    "parts": [ { "partNumber": 1, "etag": "\"abc\"" } ],
+    "size": 4200000000,
+    "name": "render.mp4",
+    "content_type": "video/mp4"
+  },
+  "result_size_bytes": 4200000000,
+  "edl": { "…": "as before" }
+}
+```
+The server completes the multipart upload, HEADs the object, refuses the completion if the object
+is missing, records `result_uri = s3://<key>`, stores the render as a project media asset and only
+then lets the job finish.
 
 ## 4. Response schemas and status codes
 
@@ -279,7 +348,13 @@ The file is stored privately. Maximum 90 MB per request.
 | 400 | `{"error":"invalid_form"}` / `{"error":"file_required"}` | Bad multipart upload |
 | 401 | `{"error":"unauthorized"}` | Token missing or wrong |
 | 403 | `{"error":"worker_not_authorised","message":"..."}` | `worker_id` ≠ `WORKER_ID` |
-| 413 | `{"error":"file_too_large","message":"The render is N MB. ..."}` | Upload over 90 MB |
+| 403 | `{"error":"job_not_yours"}` | Storage action for a job claimed by another worker |
+| 409 | `{"error":"job_closed"}` | `output_session` for a completed or cancelled job |
+| 413 | `{"error":"file_too_large","message":"The render is N MB. ..."}` | Legacy upload over 90 MB |
+| 413 | `{"error":"output_too_large"}` | Render above the configured maximum render size |
+| 422 | `{"error":"invalid_output_key"}` | Output key outside `renders/<projectId>/` |
+| 422 | `{"error":"output_missing"}` | `complete` referenced an object that is not in the bucket |
+| 503 | `{"error":"storage_not_configured"}` | Storage action with no bucket secrets |
 | 422 | `{"error":"edl_required"}` | `ai_edit` completed without an EDL |
 | 422 | `{"error":"invalid_edl"}` | EDL has no usable clips |
 | 422 | `{"error":"empty_timeline"}` | EDL converted to an empty timeline |
@@ -550,6 +625,12 @@ Interpretation:
 |--------|----------|---------|
 | `WORKER_TOKEN` | Yes | Shared secret the machine presents on every call. Unset → every request gets 503 |
 | `WORKER_ID` | Yes | The single authorised machine identity. Unset → every request gets 503; mismatch → 403 |
+| `S3_ENDPOINT` | For large files | Bucket endpoint, e.g. `https://<account>.r2.cloudflarestorage.com` |
+| `S3_BUCKET` | For large files | Private bucket name. Never a public bucket |
+| `S3_ACCESS_KEY_ID` | For large files | Bucket access key. Server-only, never sent to a browser or the worker |
+| `S3_SECRET_ACCESS_KEY` | For large files | Bucket secret. Server-only |
+| `S3_REGION` | No | `auto` for R2, the real region for S3 |
+| `S3_FORCE_PATH_STYLE` | No | `true` by default; `false` for virtual-host style endpoints |
 
 Both are set in the app's secrets, never in `config.json` and never in the browser. On the machine
 the token lives in the environment variable `SAMARA_WORKER_TOKEN`, set at machine scope:
@@ -599,3 +680,64 @@ Operator-only, one at a time, no project touched:
 
 This is the shortest honest proof that token, identity, claim, download, whisper.cpp and upload all
 work together. There is no cloud transcription anywhere in the path.
+
+## 13. File storage plane (large files)
+
+Large media never passes through this endpoint. Base44 stays the control plane (accounts, projects,
+settings, queue, claims, permissions, metadata); the bytes move between the browser or the machine
+and a private S3-compatible bucket.
+
+**Bucket setup (once, in the provider):**
+
+1. Create a private bucket (no public access, no public bucket policy).
+2. Create an S3 API token / access key scoped to that bucket.
+3. Add a CORS rule for the app origin `https://samara-edit-flow.base44.app` allowing
+   `PUT, GET, HEAD` on `*` with `ExposeHeaders: ETag` and `AllowedHeaders: *`. Without the exposed
+   ETag the browser cannot complete a multipart upload.
+4. Put the values in the app secrets listed in section 10.
+
+**Customer upload path**
+
+1. The browser asks the app for a session (`createMediaUpload`) with project, name, MIME and size.
+2. The app checks ownership, allowed format, per-file limit, file count and project budget, then
+   creates the object key server-side (`projects/<projectId>/<random>-<name>`).
+3. Above the part size the app opens a multipart upload and returns short-lived presigned PUT URLs
+   (25 at a time, more on demand). Below it, one presigned PUT.
+4. The browser uploads each part directly to the bucket with real progress and per-part retries.
+   Session id, key and completed part ETags are kept in local storage, so an interrupted upload
+   resumes where it stopped.
+5. The app completes the multipart upload, HEADs the object and refuses the file if the stored size
+   differs from what was declared. Only then is the `MediaAsset` created, with `file_uri =
+   s3://<key>`, `storage_key`, size, MIME type, checksum and the upload session id.
+
+**Worker download path**
+
+`claim` returns each source with `storage_key`, `size_bytes` and a one-hour signed `url`. The worker
+downloads with a plain GET. If a URL expired mid-job it calls `media_url` for a fresh one. Media
+ids, sizes and durations are always re-resolved from the project's own records, so a job can never
+point at another project's file.
+
+**Worker output path**
+
+`output_session` → parts → `complete` with `output`, as described in 3.11–3.13. Renders are not
+limited by the 90 MB endpoint; the ceiling is the configurable maximum render size (default 20 GB).
+
+**Limits (admin, Storage page)**
+
+Max file size, max project size, files per project, max render size, signed URL lifetime, part size
+and retention are stored in `StorageSettings` and enforced server-side. Defaults: 20 GB per file,
+100 GB per project, 50 files, 20 GB per render, one-hour URLs, 64 MB parts, 30-day retention.
+
+**Cleanup**
+
+Deleting a clip or a project deletes its objects. An upload session that is never completed expires;
+the admin page aborts expired multipart uploads on demand (`sweepUploadSessions`), so abandoned
+parts do not sit in the bucket forever.
+
+**What this document does not prove**
+
+No bucket has been configured in this app yet, so no file larger than 90 MB has actually been
+uploaded, no render has been delivered through the bucket, and the presigned URLs have not been
+exercised against a live provider. The signing code is covered by unit tests (`tests/storage.test.js`)
+but that is not the same as a real transfer. The first real proof is the two-step check on the
+Storage page (Test connection) followed by one upload above 90 MB.

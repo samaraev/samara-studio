@@ -16,6 +16,7 @@ import { secrets } from "base44:runtime";
 import { samaraToFreecut } from "@/lib/edl/freecut";
 import { edlDurationFrames } from "@/lib/edl/samara";
 import { JOB_KINDS, claimFilter, normalizeJobKind, selectClaimCandidate } from "@/lib/worker/claim-queue";
+import { mergeLimits } from "@/lib/storage/limits";
 
 const ACTIVE = ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"];
 const HEAVY = ["downloading", "analysing", "rendering", "uploading", "cleaning"];
@@ -154,14 +155,20 @@ async function heartbeat(base44, workerId, patch = {}) {
   return base44.entities.Worker.create({ name: "Windows worker", ...payload });
 }
 
-async function signedMedia(base44, assets) {
+async function signedMedia(base44, assets, storage) {
   const out = [];
   for (const asset of assets) {
     try {
-      const { signed_url } = await base44.integrations.Core.CreateFileSignedUrl({
-        file_uri: asset.file_uri,
-        expires_in: 3600,
-      });
+      // Files in the private bucket are signed directly; older Base44 private files still work.
+      const signed_url =
+        asset.storage_key && storage?.config?.configured
+          ? (await storage.s3.signDownload(storage.config, asset.storage_key, 3600)).url
+          : (
+              await base44.integrations.Core.CreateFileSignedUrl({
+                file_uri: asset.file_uri,
+                expires_in: 3600,
+              })
+            ).signed_url;
       out.push({
         id: asset.id,
         name: asset.name,
@@ -172,6 +179,8 @@ async function signedMedia(base44, assets) {
         height: asset.height,
         fps: asset.fps,
         file_uri: asset.file_uri,
+        storage_key: asset.storage_key ?? null,
+        size_bytes: asset.size_bytes ?? null,
         url: signed_url,
         silences: asset.silences ?? [],
         scene_cuts: asset.scene_cuts ?? [],
@@ -398,6 +407,9 @@ export const Route = createFileRoute("/api/public-routes/worker")({
 
         const worker = await findWorker(base44, workerId);
         const paused = worker?.paused === true;
+        // Storage-plane helpers load only here, never in the browser bundle.
+        const s3 = await import("@/lib/storage/s3.server");
+        const storage = { s3, config: s3.readStorageConfig() };
 
         if (action === "heartbeat") {
           const updated = await heartbeat(base44, workerId, {
@@ -487,7 +499,11 @@ export const Route = createFileRoute("/api/public-routes/worker")({
 
           // A diagnostic carries its own single audio file and touches no project.
           if (next.kind === "diagnostic") {
-            const media = await signedMedia(base44, Array.isArray(next.payload?.media) ? next.payload.media : []);
+            const media = await signedMedia(
+              base44,
+              Array.isArray(next.payload?.media) ? next.payload.media : [],
+              storage,
+            );
             if (!media.length) {
               await base44.entities.RenderJob.update(next.id, {
                 status: "failed",
@@ -553,7 +569,7 @@ export const Route = createFileRoute("/api/public-routes/worker")({
             return json({ job: null, reason: "no_media", message: "The project has no source media." });
           }
 
-          const media = await signedMedia(base44, assets);
+          const media = await signedMedia(base44, assets, storage);
           const claimed = await base44.entities.RenderJob.update(next.id, {
             status: "downloading",
             stage: "downloading",
@@ -593,6 +609,120 @@ export const Route = createFileRoute("/api/public-routes/worker")({
             },
             config: worker?.config ?? null,
           });
+        }
+
+        // ---- storage plane: large files move straight between the machine and the bucket ----
+        if (action === "media_url") {
+          if (!body?.jobId) return json({ error: "jobId_required" }, 400);
+          const job = await base44.entities.RenderJob.get(body.jobId);
+          if (job.worker_id && job.worker_id !== workerId) {
+            return json({ error: "job_not_yours", message: "This job belongs to another worker." }, 403);
+          }
+          const assets = asItems(
+            await base44.entities.MediaAsset.filter({ project_id: job.project_id }, { limit: 60 }),
+          );
+          const wanted = Array.isArray(body?.mediaIds) ? body.mediaIds.map(String) : null;
+          const media = await signedMedia(
+            base44,
+            wanted ? assets.filter((asset) => wanted.includes(asset.id)) : assets,
+            storage,
+          );
+          return json({ media });
+        }
+
+        if (action === "output_session") {
+          if (!body?.jobId) return json({ error: "jobId_required" }, 400);
+          const job = await base44.entities.RenderJob.get(body.jobId);
+          if (job.worker_id !== workerId) {
+            return json({ error: "job_not_yours", message: "This job belongs to another worker." }, 403);
+          }
+          if (["completed", "cancelled"].includes(job.status)) {
+            return json({ error: "job_closed", message: "This job no longer accepts output." }, 409);
+          }
+          const config = storage.config;
+          if (!config.configured) {
+            return json({
+              mode: "legacy",
+              reason: "storage_not_configured",
+              message: `Large renders need object storage. Missing secrets: ${config.missing.join(", ")}.`,
+            });
+          }
+          const settings = asItems(await base44.entities.StorageSettings.list({ limit: 1 }))[0];
+          const limits = mergeLimits(settings);
+          const size = num(body?.size);
+          if (size > limits.max_output_bytes) {
+            return json(
+              {
+                error: "output_too_large",
+                message: `The render is ${Math.round(size / 1024 / 1024)} MB; the configured maximum is ${Math.round(
+                  limits.max_output_bytes / 1024 / 1024,
+                )} MB.`,
+              },
+              413,
+            );
+          }
+          const extension = String(body?.content_type || "").includes("webm") ? "webm" : "mp4";
+          const key = `renders/${job.project_id}/${job.id}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
+          const partSize = limits.part_size_bytes;
+          const contentType = String(body?.content_type || "video/mp4").slice(0, 80);
+          const uploadId = await storage.s3.createMultipartUpload(config, key, contentType);
+          const total = Math.max(1, Math.ceil(size / partSize));
+          const parts = await Promise.all(
+            Array.from({ length: Math.min(total, 25) }, async (_, index) => {
+              const signed = await storage.s3.signPart(config, key, uploadId, index + 1, 3600);
+              return { partNumber: index + 1, url: signed.url };
+            }),
+          );
+          const session = await base44.entities.UploadSession.create({
+            project_id: job.project_id,
+            job_id: job.id,
+            origin: "worker",
+            key,
+            upload_id: uploadId,
+            mode: "multipart",
+            name: String(body?.filename || `render.${extension}`).slice(0, 240),
+            mime_type: contentType,
+            size_bytes: size,
+            part_size: partSize,
+            parts_total: total,
+            status: "pending",
+            expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
+            storage_provider: config.provider,
+          });
+          return json({
+            mode: "multipart",
+            sessionId: session.id,
+            key,
+            uploadId,
+            partSize,
+            partsTotal: total,
+            parts,
+            expiresIn: 3600,
+          });
+        }
+
+        if (action === "output_part") {
+          if (!body?.jobId || !body?.key || !body?.uploadId) {
+            return json({ error: "jobId_required", message: "jobId, key and uploadId are required." }, 400);
+          }
+          const job = await base44.entities.RenderJob.get(body.jobId);
+          if (job.worker_id !== workerId) {
+            return json({ error: "job_not_yours", message: "This job belongs to another worker." }, 403);
+          }
+          const key = String(body.key);
+          if (!key.startsWith(`renders/${job.project_id}/`)) {
+            return json(
+              { error: "invalid_output_key", message: "That key does not belong to this job's project." },
+              422,
+            );
+          }
+          const config = storage.config;
+          if (!config.configured) {
+            return json({ error: "storage_not_configured", message: "Object storage is not configured." }, 503);
+          }
+          const partNumber = Math.max(1, Math.min(10000, num(body?.partNumber)));
+          const signed = await storage.s3.signPart(config, key, String(body.uploadId), partNumber, 3600);
+          return json({ partNumber, url: signed.url });
         }
 
         if (action === "progress") {
@@ -658,8 +788,62 @@ export const Route = createFileRoute("/api/public-routes/worker")({
           }
 
           const project = await base44.entities.Project.get(job.project_id);
-          const resultUri = body?.result_uri ? String(body.result_uri).slice(0, 2000) : null;
+          let resultUri = body?.result_uri ? String(body.result_uri).slice(0, 2000) : null;
+          let resultSize = num(body?.result_size_bytes);
+          let outputKey = null;
           const provenance = provenanceOf(body, workerId, job);
+
+          // A render arrives as a multipart upload that went straight to the bucket. The object
+          // is completed and measured here before the job is allowed to finish.
+          if (body?.output?.key) {
+            const config = storage.config;
+            if (!config.configured) {
+              return json(
+                { error: "storage_not_configured", message: "Object storage is not configured." },
+                503,
+              );
+            }
+            outputKey = String(body.output.key);
+            if (!outputKey.startsWith(`renders/${project.id}/`)) {
+              return json(
+                { error: "invalid_output_key", message: "The output key does not belong to this project." },
+                422,
+              );
+            }
+            if (body.output.uploadId && Array.isArray(body.output.parts) && body.output.parts.length) {
+              await storage.s3.completeMultipartUpload(
+                config,
+                outputKey,
+                String(body.output.uploadId),
+                body.output.parts.map((part) => ({
+                  partNumber: num(part.partNumber),
+                  etag: String(part.etag),
+                })),
+              );
+            }
+            const head = await storage.s3.headObject(config, outputKey);
+            if (!head.exists) {
+              return json(
+                { error: "output_missing", message: "The rendered file is not in storage." },
+                422,
+              );
+            }
+            resultUri = storage.s3.storageUri(outputKey);
+            resultSize = head.size;
+            const renderAsset = await base44.entities.MediaAsset.create({
+              project_id: project.id,
+              name: String(body.output.name || "render.mp4").slice(0, 240),
+              kind: "video",
+              source: "render",
+              file_uri: resultUri,
+              storage_key: outputKey,
+              storage_provider: config.provider,
+              mime_type: String(body.output.content_type || "video/mp4").slice(0, 120),
+              size_bytes: head.size,
+              status: "ready",
+            });
+            provenance.output_asset_id = renderAsset.id;
+          }
 
           let edl = null;
           let timeline = null;
@@ -758,6 +942,8 @@ export const Route = createFileRoute("/api/public-routes/worker")({
             stage: nextStatus,
             progress: resultUri ? 90 : 95,
             result_uri: resultUri,
+            output_key: outputKey || "",
+            result_size_bytes: resultSize || undefined,
             result_is_simulated: false,
             provider: "local_windows",
             worker_id: workerId,

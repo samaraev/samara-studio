@@ -14,7 +14,7 @@ export const AUDIT = {
       "The four Rust engine commands in config.json are templates. Every flag has to match your binary's real CLI, or the first job fails immediately.",
       "The local model endpoint and id are unverified: http://127.0.0.1:1234/v1 and basalt-qwen are placeholders. The worker probes /models and calls /chat/completions.",
       "The version fields are empty, so provenance would record blanks for the Rust engine, transcription, visual analysis, render engine and FFmpeg.",
-      "A render larger than 90 MB is refused by the upload endpoint after the render has already succeeded.",
+      "The large-file storage plane is built but no bucket is connected: until the S3 secrets are added, uploads and renders above 90 MB are refused.",
       "Nothing has run end to end: no job has been claimed, transcribed, planned, rendered or uploaded by this code.",
     ],
     sections: [
@@ -85,7 +85,7 @@ export const AUDIT = {
           "Job stays queued and the machine shows offline: worker not running, wrong token, or base_url unreachable.",
           "local_engine_not_configured: an engine command is empty or its binary is missing. The job fails without retry.",
           "local_model_*: the model server is down or the id is wrong. The job fails without retry and no other provider is tried.",
-          "file_too_large (413): the render exceeded 90 MB.",
+          "file_too_large (413) now applies only to the legacy 90 MB endpoint; large renders go through output_session.",
           "Claim refused because the previous job was not cleaned: the last job did not confirm cleanup.",
         ],
       },
@@ -95,7 +95,7 @@ export const AUDIT = {
         items: [
           "No timing is known. Whisper, the model call and FFmpeg have never run here, so queue waits stay unpredictable until the first real job.",
           "The editor uses FreeCut's schema and utilities, not its React component tree.",
-          "No S3/R2 credentials, so uploads pass through the endpoint and the 90 MB cap applies.",
+          "Bucket support is implemented but unconfigured: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are not set.",
           "Browser analysis is deterministic (metadata, waveform, silence, scene cuts). It is not AI.",
           "Keyframes, effects, masks and EQ are preserved in the project data but not editable.",
           "If the laptop is off, jobs wait. That is the architecture, not a fault.",
@@ -129,7 +129,7 @@ export const AUDIT = {
       "Четыре команды Rust-движка в config.json — шаблоны. Каждый флаг должен совпадать с реальным CLI вашего бинарника, иначе первое задание сразу завершится ошибкой.",
       "Адрес и идентификатор локальной модели не проверены: http://127.0.0.1:1234/v1 и basalt-qwen — заглушки. Воркер обращается к /models и /chat/completions.",
       "Поля версий пусты, поэтому в происхождении обработки останутся пустые значения для Rust-движка, расшифровки, визуального анализа, рендера и FFmpeg.",
-      "Рендер больше 90 МБ отклоняется эндпоинтом загрузки уже после того, как рендер выполнен.",
+      "Хранилище больших файлов реализовано, но бакет не подключён: пока нет секретов S3, загрузки и рендеры больше 90 МБ отклоняются.",
       "Сквозного запуска не было: ни одно задание этим кодом не забрано, не расшифровано, не спланировано, не отрендерено и не загружено.",
     ],
     sections: [
@@ -200,7 +200,7 @@ export const AUDIT = {
           "Задание остаётся в очереди, машина офлайн: воркер не запущен, неверный токен или недоступный base_url.",
           "local_engine_not_configured: команда движка пуста или её бинарник отсутствует. Задание падает без повтора.",
           "local_model_*: сервер модели недоступен или идентификатор неверен. Задание падает без повтора, другой провайдер не используется.",
-          "file_too_large (413): рендер превысил 90 МБ.",
+          "file_too_large (413) теперь относится только к старому эндпоинту на 90 МБ; большие рендеры идут через output_session.",
           "Захват отклонён, потому что предыдущее задание не очищено: оно не подтвердило очистку.",
         ],
       },
@@ -210,7 +210,7 @@ export const AUDIT = {
         items: [
           "Время выполнения неизвестно. Whisper, вызов модели и FFmpeg здесь ещё не запускались, поэтому ожидание в очереди непредсказуемо до первого реального задания.",
           "Редактор использует схему и утилиты FreeCut, но не его дерево React-компонентов.",
-          "Ключей S3/R2 нет, поэтому загрузка идёт через эндпоинт и действует ограничение 90 МБ.",
+          "Поддержка бакета реализована, но не настроена: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID и S3_SECRET_ACCESS_KEY не заданы.",
           "Анализ в браузере детерминированный (метаданные, волновая форма, тишина, границы сцен). Это не ИИ.",
           "Кейфреймы, эффекты, маски и эквалайзер сохраняются в данных проекта, но не редактируются.",
           "Если ноутбук выключен, задания ждут. Это архитектура, а не сбой.",

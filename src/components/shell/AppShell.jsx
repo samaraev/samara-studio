@@ -1,5 +1,15 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { LogOut, Clapperboard, ListChecks, FileText, Server, ClipboardCheck } from "lucide-react";
+import {
+  LogOut,
+  Clapperboard,
+  ListChecks,
+  FileText,
+  Server,
+  ClipboardCheck,
+  Sparkles,
+  SlidersHorizontal,
+  HardDrive,
+} from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -10,11 +20,14 @@ export default function AppShell({ children, active }) {
   const navigate = useNavigate();
 
   const nav = [
-    { key: "nav.projects", to: "/", icon: Clapperboard },
+    { key: "nav.create", to: "/create", icon: Sparkles, primary: true },
+    { key: "nav.videos", to: "/", icon: Clapperboard },
+    { key: "nav.preferences", to: "/preferences", icon: SlidersHorizontal },
     { key: "nav.jobs", to: "/jobs", icon: ListChecks },
     ...(user?.role === "admin"
       ? [
           { key: "nav.processing", to: "/processing", icon: Server },
+          { key: "nav.storage", to: "/storage", icon: HardDrive },
           { key: "nav.audit", to: "/audit", icon: ClipboardCheck },
         ]
       : []),
@@ -44,6 +57,10 @@ export default function AppShell({ children, active }) {
                   className={cn(
                     "flex shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground sm:px-2.5 sm:text-[13px]",
                     active === item.to && "bg-white/5 text-foreground",
+                    item.primary &&
+                      active !== item.to &&
+                      "border border-primary/35 text-primary hover:border-primary/60 hover:bg-primary/10",
+                    item.primary && active === item.to && "border border-primary/60 bg-primary/15 text-foreground",
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />

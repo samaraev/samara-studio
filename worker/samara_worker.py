@@ -274,6 +274,83 @@ class Api:
         response.raise_for_status()
         return response.json()["file_uri"]
 
+    def put_part(self, url: str, chunk: bytes, attempts: int = 3) -> str:
+        """PUTs one part straight to the bucket. Retries transient failures."""
+        last: Exception | None = None
+        for attempt in range(1, attempts + 1):
+            try:
+                response = self.session.put(url, data=chunk, timeout=900)
+                if response.ok:
+                    etag = (response.headers.get("etag") or "").strip()
+                    if not etag:
+                        raise RuntimeError("the bucket returned no ETag for the uploaded part")
+                    return etag
+                last = RuntimeError(f"HTTP {response.status_code}")
+            except Exception as error:  # noqa: BLE001 - retried below
+                last = error
+            self.log.warning("part upload attempt %s failed: %s", attempt, last)
+            time.sleep(2 * attempt)
+        raise RuntimeError(f"part_upload_failed: {last}")
+
+    def deliver(self, path: Path, job_id: str, content_type: str = "video/mp4") -> dict:
+        """Sends a render straight to private object storage when the app has it configured.
+
+        Falls back to the legacy multipart endpoint only when storage is absent, and says so
+        rather than pretending that path can carry a large file.
+        """
+        size = path.stat().st_size
+        session = self.post(
+            {
+                "action": "output_session",
+                "jobId": job_id,
+                "size": size,
+                "filename": path.name,
+                "content_type": content_type,
+            },
+            timeout=120,
+        )
+        if session.get("mode") != "multipart":
+            self.log.warning(
+                "object storage is not configured on the app; falling back to the 90 MB endpoint"
+            )
+            return {"result_uri": self.upload(path, job_id, content_type), "result_size_bytes": size}
+
+        key = session["key"]
+        upload_id = session["uploadId"]
+        part_size = int(session["partSize"])
+        total = int(session["partsTotal"])
+        urls = {int(part["partNumber"]): part["url"] for part in session.get("parts", [])}
+        parts: list[dict] = []
+        self.log.info("uploading %s (%s bytes) directly to storage in %s parts", path.name, size, total)
+        with path.open("rb") as handle:
+            for number in range(1, total + 1):
+                handle.seek((number - 1) * part_size)
+                chunk = handle.read(part_size)
+                url = urls.get(number)
+                if not url:
+                    url = self.post(
+                        {
+                            "action": "output_part",
+                            "jobId": job_id,
+                            "key": key,
+                            "uploadId": upload_id,
+                            "partNumber": number,
+                        },
+                        timeout=60,
+                    )["url"]
+                parts.append({"partNumber": number, "etag": self.put_part(url, chunk)})
+        return {
+            "output": {
+                "key": key,
+                "uploadId": upload_id,
+                "parts": parts,
+                "size": size,
+                "name": path.name,
+                "content_type": content_type,
+            },
+            "result_size_bytes": size,
+        }
+
     def log_lines(self, job_id: str, lines: list[dict]) -> None:
         if not lines:
             return
@@ -429,6 +506,15 @@ class Worker:
         sources = []
         for index, asset in enumerate((job.get("payload", {}) or {}).get("media", [])[:MAX_SOURCES]):
             url = asset.get("url")
+            if not url:
+                # The signed URL can expire during a long job: ask the control plane for a fresh one.
+                try:
+                    refreshed = self.api.post(
+                        {"action": "media_url", "jobId": job.get("id"), "mediaIds": [asset["id"]]}
+                    )
+                    url = (refreshed.get("media") or [{}])[0].get("url")
+                except Exception as error:  # noqa: BLE001 - reported as a missing URL below
+                    raise RuntimeError(f"media_url_missing: {asset.get('name')} ({error})") from error
             if not url:
                 raise RuntimeError(f"media_url_missing: {asset.get('name')}")
             suffix = Path(asset.get("name") or f"source-{index}").suffix or ".mp4"
@@ -839,8 +925,8 @@ class Worker:
             self.progress(job_id, "rendering", 80, "render", "Rendering the final video with local FFmpeg.")
             output = self.render(edl, work)
 
-            self.progress(job_id, "uploading", 92, "upload", "Uploading the rendered video.")
-            result_uri = self.api.upload(output, job_id)
+            self.progress(job_id, "uploading", 92, "upload", "Uploading the rendered video to private storage.")
+            transfer = self.api.deliver(output, job_id)
 
             versions = self.config.get("versions", {})
             model = self.config.get("model", {})
@@ -848,8 +934,8 @@ class Worker:
                 {
                     "action": "complete",
                     "jobId": job_id,
-                    "result_uri": result_uri,
-                    "output_asset_id": result_uri,
+                    **transfer,
+                    "output_asset_id": transfer.get("result_uri", ""),
                     "source_asset_ids": [source["id"] for source in sources],
                     "edl": edl,
                     "telemetry": self.telemetry(),

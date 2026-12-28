@@ -115,6 +115,12 @@
     "result_uri": {
       "type": "string"
     },
+    "output_key": {
+      "type": "string"
+    },
+    "result_size_bytes": {
+      "type": "number"
+    },
     "result_transcript": {
       "type": "string"
     },
