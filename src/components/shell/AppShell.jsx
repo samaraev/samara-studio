@@ -18,7 +18,7 @@ export default function AppShell({ children, active }) {
   return (
     <div className="min-h-screen surface-0 text-foreground">
       <header className="sticky top-0 z-30 border-b hairline bg-[hsl(var(--surface-0))]/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-6 px-5">
+        <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-2 px-4 sm:gap-5 sm:px-5">
           <Link to="/" className="group flex items-baseline gap-2">
             <span className="text-[15px] font-semibold tracking-[0.22em] text-foreground">
               SAMARA
@@ -28,7 +28,7 @@ export default function AppShell({ children, active }) {
             </span>
           </Link>
 
-          <nav className="flex items-center gap-1">
+          <nav className="flex min-w-0 items-center gap-0.5 sm:gap-1">
             {nav.map((item) => {
               const Icon = item.icon;
               return (
@@ -36,18 +36,18 @@ export default function AppShell({ children, active }) {
                   key={item.to}
                   to={item.to}
                   className={cn(
-                    "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground",
+                    "flex shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground sm:px-2.5 sm:text-[13px]",
                     active === item.to && "bg-white/5 text-foreground",
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  {t(item.key)}
+                  <span className="hidden md:inline">{t(item.key)}</span>
                 </Link>
               );
             })}
           </nav>
 
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="flex items-center rounded-md border hairline p-0.5">
               {["en", "ru"].map((code) => (
                 <button

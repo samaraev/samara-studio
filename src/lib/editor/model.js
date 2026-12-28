@@ -217,9 +217,13 @@ export function addClipFromMedia(timeline, { media, trackId, atFrame = 0, fps = 
   const track = (timeline.tracks ?? []).find((t) => t.id === trackId);
   const isAudio = track?.kind === "audio" || media.kind === "audio";
   const sourceFrames = Math.max(1, Math.round((media.duration_seconds || 5) * fps));
+  const ordered = sortedTracks(timeline);
   const targetTrack =
     trackId ??
-    sortedTracks(timeline).find((t) => (isAudio ? t.kind === "audio" : t.kind !== "audio"))?.id;
+    (isAudio
+      ? ordered.find((track) => track.kind === "audio")?.id
+      : ordered.find((track) => track.samaraKind === "video" && track.kind !== "audio")?.id ??
+        ordered.find((track) => track.kind !== "audio")?.id);
   if (!targetTrack) return timeline;
 
   const item = {
@@ -228,7 +232,7 @@ export function addClipFromMedia(timeline, { media, trackId, atFrame = 0, fps = 
     from: Math.max(0, Math.round(atFrame)),
     durationInFrames: sourceFrames,
     label: media.name,
-    type: isAudio ? "audio" : "video",
+    type: isAudio ? "audio" : media.kind === "image" ? "image" : "video",
     mediaId: media.id,
     src: media.file_uri,
     sourceStart: 0,

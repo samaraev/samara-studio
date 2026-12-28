@@ -1,11 +1,13 @@
+import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { Plus, Sparkles } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { Loader2, Plus, Sparkles } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
 import ProjectCard from "@/components/dashboard/ProjectCard";
 import WorkerCard from "@/components/dashboard/WorkerCard";
 import StatusBadge from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { listWorkspace } from "@/lib/server-fns";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -14,52 +16,38 @@ export const Route = createFileRoute("/_authed/")({
   component: DashboardPage,
 });
 
-// Placeholder data for the first render; replaced by the workspace query below in the build.
-const SAMPLE_PROJECTS = [
-  {
-    id: "sample-1",
-    name: "Launch teaser — vertical cut",
-    mode: "ai",
-    status: "ready",
-    aspect_ratio: "9:16",
-    duration_seconds: 47,
-    caption_count: 14,
-    updated_date: "2026-12-27T18:20:00Z",
-  },
-  {
-    id: "sample-2",
-    name: "Founder interview — episode 12",
-    mode: "ai",
-    status: "rendering",
-    aspect_ratio: "16:9",
-    duration_seconds: 1492,
-    caption_count: 218,
-    updated_date: "2026-12-26T09:05:00Z",
-  },
-  {
-    id: "sample-3",
-    name: "Course module 3 — manual edit",
-    mode: "manual",
-    status: "draft",
-    aspect_ratio: "16:9",
-    duration_seconds: 604,
-    updated_date: "2026-12-22T14:40:00Z",
-  },
-];
-
-const SAMPLE_JOBS = [
-  { id: "j1", kind: "final_render", status: "rendering", progress: 62, project: "Founder interview — episode 12" },
-  { id: "j2", kind: "ai_edit", status: "completed", progress: 100, project: "Launch teaser — vertical cut" },
-  { id: "j3", kind: "final_render", status: "failed", progress: 41, project: "Event recap — 4K" },
-];
-
 function DashboardPage() {
   const { t, lang } = useI18n();
+  const load = useServerFn(listWorkspace);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
 
-  const projects = SAMPLE_PROJECTS.filter((p) =>
-    filter === "all" ? true : filter === "ai" ? p.mode === "ai" : p.mode === "manual",
+  useEffect(() => {
+    let cancelled = false;
+    load()
+      .then((result) => {
+        if (!cancelled) {
+          setData(result);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [load]);
+
+  const projects = (data?.projects ?? []).filter((project) =>
+    filter === "all" ? true : filter === "ai" ? project.mode === "ai" : project.mode === "manual",
   );
+  const jobs = data?.jobs ?? [];
+  const inProgress = jobs.filter((job) =>
+    ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"].includes(job.status),
+  ).length;
+  const renders = jobs.filter((job) => job.kind === "final_render" && job.status === "completed").length;
 
   return (
     <AppShell active="/">
@@ -79,7 +67,24 @@ function DashboardPage() {
           </Button>
         </div>
 
-        <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_280px]">
+        <div className="mt-6 flex flex-wrap items-center gap-6 border-b hairline pb-3 text-[11px] text-muted-foreground">
+          <span>
+            {t("dashboard.stat.projects")}{" "}
+            <span className="ml-1 text-[13px] font-medium text-foreground mono-num">
+              {data?.projects?.length ?? 0}
+            </span>
+          </span>
+          <span>
+            {t("dashboard.stat.renders")}{" "}
+            <span className="ml-1 text-[13px] font-medium text-foreground mono-num">{renders}</span>
+          </span>
+          <span>
+            {t("dashboard.stat.inProgress")}{" "}
+            <span className="ml-1 text-[13px] font-medium text-foreground mono-num">{inProgress}</span>
+          </span>
+        </div>
+
+        <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_280px]">
           <div>
             <div className="flex items-center gap-1 border-b hairline pb-2">
               {[
@@ -101,44 +106,73 @@ function DashboardPage() {
                   {t(label)}
                 </button>
               ))}
-              <span className="ml-auto pb-1 text-[11px] text-muted-foreground">
-                {t("dashboard.sampleNotice")}
-              </span>
             </div>
 
-            <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {projects.map((project) => (
-                <ProjectCard key={project.id} project={project} />
-              ))}
-            </div>
+            {loading ? (
+              <div className="grid place-items-center py-20">
+                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              </div>
+            ) : !data?.projects?.length ? (
+              <div className="mt-5 grid place-items-center rounded-lg border border-dashed hairline py-16 text-center">
+                <div>
+                  <p className="text-[13px] font-medium">{t("dashboard.empty.title")}</p>
+                  <p className="mx-auto mt-1 max-w-xs text-[11.5px] leading-relaxed text-muted-foreground">
+                    {t("dashboard.empty.body")}
+                  </p>
+                  <Button asChild size="sm" className="mt-4 gap-1.5">
+                    <Link to="/projects/new">
+                      <Plus className="h-3.5 w-3.5" /> {t("dashboard.empty.cta")}
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {projects.map((project) => (
+                  <ProjectCard key={project.id} project={project} />
+                ))}
+              </div>
+            )}
           </div>
 
           <aside className="space-y-4">
-            <WorkerCard worker={{ name: "Samara Windows worker · RTX 5070 Ti", last_seen_at: "2026-12-28T17:10:00Z" }} />
+            <WorkerCard worker={data?.worker} />
+
             <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">
               <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 {t("dashboard.activity")}
               </p>
-              <ul className="mt-3 space-y-3">
-                {SAMPLE_JOBS.map((job) => (
-                  <li key={job.id} className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[12px] text-foreground/90">{job.project}</span>
-                      <StatusBadge status={job.status} />
-                    </div>
-                    <div className="h-0.5 w-full overflow-hidden rounded bg-white/8">
-                      <div
-                        className={cn(
-                          "h-full rounded",
-                          job.status === "failed" ? "bg-red-400/70" : "bg-primary/70",
-                        )}
-                        style={{ width: `${job.progress}%` }}
-                      />
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              {jobs.length ? (
+                <ul className="mt-3 space-y-3">
+                  {jobs.slice(0, 5).map((job) => (
+                    <li key={job.id} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Link
+                          to="/projects/$projectId"
+                          params={{ projectId: job.project_id }}
+                          className="truncate text-[12px] text-foreground/90 hover:text-primary"
+                        >
+                          {data.projectNames?.[job.project_id] || job.project_id}
+                        </Link>
+                        <StatusBadge status={job.status} />
+                      </div>
+                      <div className="h-0.5 w-full overflow-hidden rounded bg-white/8">
+                        <div
+                          className={cn(
+                            "h-full rounded",
+                            job.status === "failed" ? "bg-red-400/70" : "bg-primary/70",
+                          )}
+                          style={{ width: `${job.progress ?? 0}%` }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-[11px] text-muted-foreground">{t("dashboard.activity.empty")}</p>
+              )}
             </div>
+
             <div className="rounded-lg border border-primary/20 bg-primary/[0.06] p-4">
               <div className="flex items-center gap-2 text-primary">
                 <Sparkles className="h-3.5 w-3.5" />

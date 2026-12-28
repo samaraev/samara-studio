@@ -44,7 +44,7 @@ export default function EditorToolbar({
   const { t } = useI18n();
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b hairline bg-[hsl(var(--surface-1))] px-3">
+    <header className="flex h-12 shrink-0 items-center gap-1.5 overflow-x-auto border-b hairline bg-[hsl(var(--surface-1))] px-2 scroll-thin sm:gap-2 sm:px-3">
       <Link
         to="/projects/$projectId"
         params={{ projectId: project.id }}
@@ -56,14 +56,16 @@ export default function EditorToolbar({
 
       <div className="mx-1 h-5 w-px bg-white/10" />
 
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="max-w-[220px] truncate text-[12.5px] font-medium">{project.name}</span>
-        <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+      <div className="flex min-w-0 shrink-0 items-center gap-2">
+        <span className="max-w-[160px] truncate text-[12.5px] font-medium sm:max-w-[220px]">
+          {project.name}
+        </span>
+        <span className="hidden rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
           {t("editor.engine")}
         </span>
       </div>
 
-      <div className="ml-3 flex items-center gap-0.5">
+      <div className="ml-1 flex shrink-0 items-center gap-0.5 sm:ml-3">
         <IconButton label={t("editor.undo")} onClick={onUndo} disabled={!canUndo}>
           <Undo2 className="h-3.5 w-3.5" />
         </IconButton>
@@ -88,7 +90,7 @@ export default function EditorToolbar({
         </button>
       </div>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
         <div className="hidden items-center gap-1 md:flex">
           <button
             type="button"

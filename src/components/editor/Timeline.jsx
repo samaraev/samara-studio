@@ -123,6 +123,7 @@ export default function Timeline({
   const contentWidth = durationFrames * pxPerFrame + 320;
 
   const drag = useRef(null);
+  const ghostRef = useRef(null);
   const [ghost, setGhost] = useState(null);
 
   useEffect(() => {
@@ -134,17 +135,20 @@ export default function Timeline({
       const deltaFrames = Math.round(deltaX / pxPerFrame);
       const rowDelta = Math.round(deltaY / ROW_HEIGHT);
       const trackIndex = Math.max(0, Math.min(tracks.length - 1, state.trackIndex + rowDelta));
-      setGhost({
+      const next = {
         itemId: state.itemId,
         mode: state.mode,
         deltaFrames,
         targetTrackId: tracks[trackIndex]?.id ?? state.trackId,
-      });
+      };
+      ghostRef.current = next;
+      setGhost(next);
     };
     const handleUp = () => {
       const state = drag.current;
-      const current = ghost;
+      const current = ghostRef.current;
       drag.current = null;
+      ghostRef.current = null;
       setGhost(null);
       if (!state || !current) return;
       const item = (timeline.items ?? []).find((candidate) => candidate.id === state.itemId);
@@ -167,7 +171,7 @@ export default function Timeline({
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
     };
-  }, [pxPerFrame, tracks, timeline, operations, ripple, ghost]);
+  }, [pxPerFrame, tracks, timeline, operations, ripple]);
 
   const startDrag = (event, item, mode, trackIndex) => {
     if (event.button !== 0) return;
@@ -328,6 +332,7 @@ function ClipView({
 
   return (
     <div
+      data-clip-id={item.id}
       className={cn(
         "absolute top-1 overflow-hidden rounded border text-[10.5px] shadow-sm transition-shadow",
         selected ? "border-primary ring-1 ring-primary/60" : "border-black/40 hover:border-white/40",
