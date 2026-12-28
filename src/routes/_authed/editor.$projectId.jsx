@@ -196,6 +196,15 @@ function EditorPage() {
             onAddCaption={() =>
               operations.addText({ atFrame: currentFrame, text: "", role: "caption", presetId: "clean-title" })
             }
+            onAddTrack={(kind) => {
+              operations.addTrack(kind);
+              toast.success(t(kind === "audio" ? "editor.addAudioTrack" : "editor.addVideoTrack"));
+            }}
+            onCutScenes={(asset) => {
+              const items = (timeline.items ?? []).filter((item) => item.mediaId === asset.id);
+              items.forEach((item) => operations.cutAtScenes(item.id, asset.scene_cuts ?? []));
+              toast.success(t("toast.scenesCut"));
+            }}
           />
         </aside>
 

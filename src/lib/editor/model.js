@@ -155,6 +155,42 @@ export function duplicateItem(timeline, itemId) {
   return { timeline: withItems(timeline, [...(timeline.items ?? []), copy]), newId: id };
 }
 
+// Splits a clip at every detected scene boundary that falls inside its source range.
+export function cutAtScenes(timeline, itemId, scenes, fps = 30) {
+  const item = getItem(timeline, itemId);
+  if (!item || item.type === "text") return timeline;
+  const speed = item.speed || 1;
+  const sourceStart = item.sourceStart ?? 0;
+  const sourceEnd = item.sourceEnd ?? sourceStart + item.durationInFrames;
+  const cuts = (scenes ?? [])
+    .map((seconds) => Math.round((Number(seconds) || 0) * fps))
+    .filter((frame) => frame > sourceStart + 1 && frame < sourceEnd - 1)
+    .sort((a, b) => a - b);
+  if (!cuts.length) return timeline;
+
+  const pieces = [];
+  let cursorSource = sourceStart;
+  let cursorFrom = item.from;
+  let index = 0;
+  for (const boundary of [...cuts, sourceEnd]) {
+    const duration = Math.max(1, Math.round((boundary - cursorSource) / speed));
+    pieces.push({
+      ...item,
+      id: index === 0 ? item.id : newId("item"),
+      from: cursorFrom,
+      durationInFrames: duration,
+      sourceStart: cursorSource,
+      sourceEnd: boundary,
+      originId: item.originId ?? item.id,
+    });
+    cursorSource = boundary;
+    cursorFrom += duration;
+    index += 1;
+  }
+  const items = (timeline.items ?? []).flatMap((candidate) => (candidate.id === itemId ? pieces : [candidate]));
+  return withItems(timeline, items);
+}
+
 export function setTransition(timeline, itemId, durationInFrames) {
   const item = getItem(timeline, itemId);
   if (!item) return timeline;

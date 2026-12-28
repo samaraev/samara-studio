@@ -10,6 +10,46 @@ import { createFileRoute } from "@tanstack/react-router";
 import { secrets } from "base44:runtime";
 
 const ACTIVE = ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"];
+const LEASE_SECONDS = 15 * 60;
+const MAX_ATTEMPTS = 3;
+
+function isStale(job, now) {
+  if (job.engine !== "production") return false;
+  if (!ACTIVE.includes(job.status) || job.status === "queued") return false;
+  const claimed = job.claimed_at ? new Date(job.claimed_at).getTime() : 0;
+  if (!claimed) return true;
+  return now - claimed > LEASE_SECONDS * 1000;
+}
+
+// A worker that stops mid-job must not block the queue forever: an expired lease puts the job
+// back in the queue until its attempts run out, then fails it visibly.
+async function reapStaleJobs(base44, now = Date.now()) {
+  const jobs = asItems(await base44.entities.RenderJob.list({ sort: "created_date", limit: 50 }));
+  const reaped = [];
+  for (const job of jobs.filter((candidate) => isStale(candidate, now))) {
+    const attempts = job.attempts ?? 0;
+    if (attempts < MAX_ATTEMPTS) {
+      await base44.entities.RenderJob.update(job.id, {
+        status: "queued",
+        progress: 0,
+        claimed_at: null,
+        worker_id: "",
+        message: `Lease expired; requeued for attempt ${attempts + 1} of ${MAX_ATTEMPTS}.`,
+      });
+      reaped.push({ id: job.id, action: "requeued" });
+    } else {
+      await base44.entities.RenderJob.update(job.id, {
+        status: "failed",
+        error: "The worker stopped responding and the lease expired.",
+        cleaned_at: new Date().toISOString(),
+        message: "Failed after the lease expired.",
+      });
+      await base44.entities.Project.update(job.project_id, { status: "failed" }).catch(() => {});
+      reaped.push({ id: job.id, action: "failed" });
+    }
+  }
+  return reaped;
+}
 
 function json(body, status = 200) {
   return Response.json(body, { status });
@@ -76,10 +116,12 @@ export const Route = createFileRoute("/api/public-routes/worker")({
         const base44 = context.getBase44().asServiceRole;
 
         if (action === "poll") {
+          const reaped = await reapStaleJobs(base44);
           const jobs = asItems(await base44.entities.RenderJob.list({ sort: "created_date", limit: 50 }));
           const queued = jobs.filter((job) => job.status === "queued");
           await heartbeat(base44, workerId, queued.length ? "busy" : "idle", null);
           return json({
+            reaped,
             jobs: queued.map((job) => ({
               id: job.id,
               kind: job.kind,
@@ -91,6 +133,7 @@ export const Route = createFileRoute("/api/public-routes/worker")({
         }
 
         if (action === "claim") {
+          await reapStaleJobs(base44);
           const jobs = asItems(await base44.entities.RenderJob.list({ sort: "created_date", limit: 50 }));
           const running = jobs.find((job) => ACTIVE.includes(job.status) && job.status !== "queued");
           if (running) {
@@ -130,6 +173,8 @@ export const Route = createFileRoute("/api/public-routes/worker")({
           const updated = await base44.entities.RenderJob.update(body.jobId, {
             ...(status ? { status } : {}),
             progress,
+            // Every progress call renews the lease, so a long render is never reaped mid-work.
+            claimed_at: new Date().toISOString(),
             message: String(body?.message ?? "").slice(0, 500),
           });
           await heartbeat(base44, workerId, "busy", body.jobId);
@@ -178,15 +223,32 @@ export const Route = createFileRoute("/api/public-routes/worker")({
         if (action === "fail") {
           if (!body?.jobId) return json({ error: "jobId_required" }, 400);
           const job = await base44.entities.RenderJob.get(body.jobId);
-          const updated = await base44.entities.RenderJob.update(job.id, {
-            status: "failed",
-            error: String(body?.error ?? "Worker reported a failure").slice(0, 1000),
-            message: String(body?.message ?? "").slice(0, 500),
-            cleaned_at: new Date().toISOString(),
-          });
-          await base44.entities.Project.update(job.project_id, { status: "failed" });
+          const attempts = job.attempts ?? 0;
+          const retryable = attempts < MAX_ATTEMPTS && body?.retry !== false;
+          const error = String(body?.error ?? "Worker reported a failure").slice(0, 1000);
+          const updated = await base44.entities.RenderJob.update(
+            job.id,
+            retryable
+              ? {
+                  status: "queued",
+                  progress: 0,
+                  claimed_at: null,
+                  worker_id: "",
+                  error,
+                  message: `Failed on attempt ${attempts} of ${MAX_ATTEMPTS}; requeued for retry.`,
+                }
+              : {
+                  status: "failed",
+                  error,
+                  message: String(body?.message ?? "").slice(0, 500),
+                  cleaned_at: new Date().toISOString(),
+                },
+          );
+          if (!retryable) {
+            await base44.entities.Project.update(job.project_id, { status: "failed" });
+          }
           await heartbeat(base44, workerId, "idle", null);
-          return json({ job: updated });
+          return json({ job: updated, retryScheduled: retryable });
         }
 
         return json({ error: "unknown_action" }, 400);

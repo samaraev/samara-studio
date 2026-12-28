@@ -3,6 +3,8 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { samaraToFreecut, freecutToSamara } from "@/lib/edl/freecut";
 import { ASPECT_PRESETS, createDemoEdl, createEmptyEdl, edlDurationFrames } from "@/lib/edl/samara";
+import { buildEditPlan } from "@/lib/ai/edit-pipeline";
+import { edlFromPlan } from "@/lib/ai/edl-from-plan";
 
 const ACTIVE_STATUSES = ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"];
 const MAX_CHECKPOINTS = 20;
@@ -196,6 +198,8 @@ export const registerMedia = createServerFn({ method: "POST" })
       height: z.number().positive().optional(),
       fps: z.number().positive().optional(),
       waveform: z.array(z.number()).max(600).optional(),
+      silences: z.array(z.object({ start: z.number(), end: z.number() })).max(200).optional(),
+      scene_cuts: z.array(z.number()).max(200).optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -213,6 +217,9 @@ export const registerMedia = createServerFn({ method: "POST" })
       height: data.height,
       fps: data.fps,
       waveform: data.waveform ?? [],
+      silences: data.silences ?? [],
+      scene_cuts: data.scene_cuts ?? [],
+      analysis_version: (data.silences ?? []).length || (data.scene_cuts ?? []).length ? 1 : 0,
       status: "ready",
     });
     return asset;
@@ -541,4 +548,150 @@ export const saveWorkerHeartbeat = createServerFn({ method: "POST" })
       return base44.entities.Worker.update(workers[0].id, { last_seen_at: new Date().toISOString() });
     }
     return null;
+  });
+
+// The cloud AI edit. It runs in one request: transcribe the real uploaded audio, plan the cut
+// from that transcript, validate every segment against the real durations, then write the
+// FreeCut-shaped timeline and a recoverable version. No rendering happens here.
+export const runAiEdit = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ projectId: z.string().min(1), brief: z.string().max(4000).optional() }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const project = await getOwnedProject(base44, data.projectId);
+
+    const media = asItems(
+      await base44.entities.MediaAsset.filter({ project_id: project.id }, { sort: "created_date", limit: 24 }),
+    );
+    const usable = media.filter((asset) => asset.kind === "video" || asset.kind === "audio");
+    if (!usable.length) {
+      throw new Error("Upload footage or audio before starting an AI edit.");
+    }
+
+    const recent = asItems(
+      await base44.entities.RenderJob.filter({ project_id: project.id }, { sort: "-created_date", limit: 6 }),
+    );
+    if (recent.find((job) => ACTIVE_STATUSES.includes(job.status))) {
+      throw new Error("A job for this project is still running. Wait for it to finish or fail.");
+    }
+
+    const brief = (data.brief ?? project.ai_brief ?? "").slice(0, 4000);
+    const fps = project.fps || 30;
+    const language = project.language ?? "en";
+
+    const job = await base44.entities.RenderJob.create({
+      project_id: project.id,
+      kind: "ai_edit",
+      status: "analysing",
+      progress: 8,
+      engine: "cloud",
+      brief,
+      attempts: 1,
+      message: "Transcribing the uploaded audio.",
+      payload: {
+        projectId: project.id,
+        media: usable.map((asset) => ({
+          id: asset.id,
+          name: asset.name,
+          kind: asset.kind,
+          file_uri: asset.file_uri,
+          duration_seconds: asset.duration_seconds,
+        })),
+      },
+    });
+    await base44.entities.Project.update(project.id, { status: "analysing", ai_brief: brief });
+
+    try {
+      const { plan, planSource, transcriptSources } = await buildEditPlan({
+        base44,
+        project,
+        media: usable,
+        brief,
+        language,
+      });
+
+      await base44.entities.RenderJob.update(job.id, {
+        progress: 62,
+        message:
+          planSource === "transcript"
+            ? `Planning the cut from ${transcriptSources} transcribed source${transcriptSources === 1 ? "" : "s"}.`
+            : "No speech detected: pacing the cut from source durations and detected scenes.",
+      });
+
+      const edl = edlFromPlan({
+        name: project.name,
+        projectName: project.name,
+        aspectRatio: project.aspect_ratio,
+        fps,
+        language,
+        brief,
+        media: usable,
+        plan,
+      });
+
+      if (!edl.clips.length) {
+        throw new Error("The edit plan produced no clips. Check the uploaded media and try again.");
+      }
+
+      const { timeline, report } = samaraToFreecut(edl, { projectId: project.id, name: project.name });
+      const durationFrames = edlDurationFrames(edl);
+      const savedAt = new Date().toISOString();
+
+      await base44.entities.Project.update(project.id, {
+        freecut_project: timeline,
+        samara_edl: edl,
+        duration_frames: durationFrames,
+        duration_seconds: durationFrames / fps,
+        caption_count: edl.captions.length,
+        unsupported: [...(edl.unsupported ?? []), ...report],
+        status: "ready",
+        last_saved_at: savedAt,
+      });
+
+      const version = await base44.entities.ProjectVersion.create({
+        project_id: project.id,
+        label: planSource === "transcript" ? "AI edit · transcript" : "AI edit · paced",
+        kind: "ai_edit",
+        freecut_project: timeline,
+        samara_edl: edl,
+        duration_frames: durationFrames,
+        note:
+          planSource === "transcript"
+            ? "Cut planned from a cloud transcription of the uploaded audio."
+            : "No speech in the sources; cut paced from durations and detected scenes.",
+      });
+
+      const completedAt = new Date().toISOString();
+      await base44.entities.RenderJob.update(job.id, {
+        status: "completed",
+        progress: 100,
+        completed_at: completedAt,
+        cleaned_at: completedAt,
+        project_version_id: version.id,
+        result_is_simulated: false,
+        message:
+          planSource === "transcript"
+            ? `AI edit applied: ${edl.clips.length} clips and ${edl.captions.length} captions from a real transcript.`
+            : "AI edit applied: no speech found, the cut is paced from source durations.",
+      });
+
+      return {
+        jobId: job.id,
+        versionId: version.id,
+        clips: edl.clips.length,
+        captions: edl.captions.length,
+        planSource,
+        transcriptSources,
+        unsupported: edl.unsupported ?? [],
+      };
+    } catch (error) {
+      await base44.entities.RenderJob.update(job.id, {
+        status: "failed",
+        error: String(error?.message ?? error).slice(0, 1000),
+        message: "AI edit failed.",
+        cleaned_at: new Date().toISOString(),
+      }).catch(() => {});
+      await base44.entities.Project.update(project.id, { status: "failed" }).catch(() => {});
+      throw error;
+    }
   });

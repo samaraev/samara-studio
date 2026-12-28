@@ -12,6 +12,7 @@ import { releaseFilmstrips } from "@/lib/media/filmstrip";
 import {
   addClipFromMedia,
   addTextItem,
+  cutAtScenes,
   duplicateItem,
   parseSrt,
   rippleDelete,
@@ -263,6 +264,7 @@ export function useProjectEditor(projectId) {
       toggleTrack: (trackId, field) => commit((tl) => toggleTrack(tl, trackId, field)),
       addTrack: (kind) => commit((tl) => addTrackOp(tl, kind)),
       addTransition: (itemId, frames) => commit((tl) => setTransition(tl, itemId, frames)),
+      cutAtScenes: (itemId, scenes) => commit((tl) => cutAtScenes(tl, itemId, scenes, fps)),
       transitionFor: (itemId) => (timeline ? transitionFor(timeline, itemId) : null),
       addMedia: (asset, trackId, atFrame) =>
         commit((tl) =>

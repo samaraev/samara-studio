@@ -4,18 +4,33 @@ import { toast } from "sonner";
 import { CheckCircle2, Loader2, Upload } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { registerMedia } from "@/lib/server-fns";
-import { probeMedia } from "@/lib/media/probe";
+import { analyseMedia } from "@/lib/media/analysis";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const STAGE_LABEL = {
   probing: "metadata",
   waveform: "waveform",
+  scenes: "scenes",
   uploading: "uploading",
   saving: "saving",
   done: "done",
   error: "error",
 };
+
+const CONCURRENCY = 2;
+
+async function runPool(items, concurrency, worker) {
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      await worker(items[index]);
+    }
+  });
+  await Promise.all(runners);
+}
 
 export default function MediaUploader({ projectId, onUploaded }) {
   const { t } = useI18n();
@@ -33,27 +48,37 @@ export default function MediaUploader({ projectId, onUploaded }) {
     );
     if (!list.length) return;
     setBusy(true);
-    for (const file of list) {
+
+    // Two files at a time: the browser analysis is CPU-bound, so more parallel work would only
+    // make every file slower while the network sits idle.
+    await runPool(list, CONCURRENCY, async (file) => {
       const id = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 6)}`;
       setQueue((previous) => [...previous, { id, name: file.name, stage: "probing" }]);
       try {
-        const probe = await probeMedia(file, (stage) => update(id, { stage }));
-        update(id, { stage: "uploading" });
+        const analysis = await analyseMedia(file, (stage) => update(id, { stage }));
+        update(id, {
+          scenes: analysis.scene_cuts?.length ?? 0,
+          silences: analysis.silences?.length ?? 0,
+          stage: "uploading",
+        });
+
         const { file_uri } = await base44.integrations.Core.UploadPrivateFile({ file });
         update(id, { stage: "saving" });
         await register({
           data: {
             projectId,
             name: file.name,
-            kind: probe.kind,
+            kind: analysis.kind,
             file_uri,
             mime_type: file.type,
             size_bytes: file.size,
-            duration_seconds: probe.duration,
-            width: probe.width,
-            height: probe.height,
+            duration_seconds: analysis.duration,
+            width: analysis.width,
+            height: analysis.height,
             fps: 30,
-            waveform: probe.waveform,
+            waveform: analysis.waveform,
+            silences: analysis.silences,
+            scene_cuts: analysis.scene_cuts,
           },
         });
         update(id, { stage: "done" });
@@ -62,7 +87,8 @@ export default function MediaUploader({ projectId, onUploaded }) {
         update(id, { stage: "error", error: error?.message });
         toast.error(error?.message || t("toast.mediaFailed"));
       }
-    }
+    });
+
     setBusy(false);
     onUploaded?.();
   };
@@ -114,6 +140,11 @@ export default function MediaUploader({ projectId, onUploaded }) {
                 <Loader2 className="h-3 w-3 animate-spin" />
               )}
               <span className="truncate">{item.name}</span>
+              {item.stage === "done" && (item.scenes || item.silences) ? (
+                <span className="shrink-0 text-[10px] text-muted-foreground/70 mono-num">
+                  {item.scenes} {t("editor.scenes")} · {item.silences} {t("editor.silences")}
+                </span>
+              ) : null}
               <span className="ml-auto shrink-0 uppercase tracking-wide">
                 {item.stage === "error" ? item.error || STAGE_LABEL.error : STAGE_LABEL[item.stage]}
               </span>

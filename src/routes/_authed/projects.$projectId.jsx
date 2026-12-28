@@ -25,7 +25,7 @@ import {
   deleteProject,
   getProjectWorkspace,
   queueRenderJob,
-  updateProject,
+  runAiEdit,
 } from "@/lib/server-fns";
 import { resolveMediaUrl } from "@/lib/storage/media-storage";
 import { formatDuration, useI18n } from "@/lib/i18n";
@@ -42,7 +42,7 @@ function ProjectPage() {
   const { t, lang, formatTimecode } = useI18n();
   const navigate = useNavigate();
   const load = useServerFn(getProjectWorkspace);
-  const patch = useServerFn(updateProject);
+  const aiEdit = useServerFn(runAiEdit);
   const queue = useServerFn(queueRenderJob);
   const removeMedia = useServerFn(deleteMedia);
   const removeProject = useServerFn(deleteProject);
@@ -104,14 +104,15 @@ function ProjectPage() {
   const startAi = async () => {
     setBusy("ai");
     try {
-      if (brief !== project.ai_brief) {
-        await patch({ data: { projectId, patch: { ai_brief: brief } } });
-      }
-      await queue({ data: { projectId, kind: "ai_edit", brief } });
-      toast.success(t("toast.jobQueued"));
+      // One request: transcribe the uploaded audio, plan the cut, write the timeline.
+      const result = await aiEdit({ data: { projectId, brief } });
+      toast.success(
+        result.planSource === "transcript" ? t("toast.aiEditApplied") : t("toast.aiEditHeuristic"),
+      );
       reload();
     } catch (error) {
       toast.error(error?.message || t("toast.jobFailed"));
+      reload();
     } finally {
       setBusy("");
     }

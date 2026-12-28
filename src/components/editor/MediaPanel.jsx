@@ -1,10 +1,20 @@
 import { Link } from "@tanstack/react-router";
-import { Film, Music, Plus, Type } from "lucide-react";
+import { Film, Layers, Music, Plus, Scissors, Type } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { formatDuration } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-export default function MediaPanel({ projectId, media, timeline, onAdd, onAddText, onAddCaption, currentFrame }) {
+export default function MediaPanel({
+  projectId,
+  media,
+  timeline,
+  onAdd,
+  onAddText,
+  onAddCaption,
+  onAddTrack,
+  onCutScenes,
+  currentFrame,
+}) {
   const { t, lang } = useI18n();
   const usedIds = new Set((timeline?.items ?? []).map((item) => item.mediaId).filter(Boolean));
 
@@ -33,6 +43,8 @@ export default function MediaPanel({ projectId, media, timeline, onAdd, onAddTex
 
         {media.map((asset) => {
           const Icon = asset.kind === "audio" ? Music : Film;
+          const scenes = asset.scene_cuts?.length ?? 0;
+          const silences = asset.silences?.length ?? 0;
           return (
             <div
               key={asset.id}
@@ -47,7 +59,24 @@ export default function MediaPanel({ projectId, media, timeline, onAdd, onAddTex
                   {formatDuration(asset.duration_seconds, lang)}
                   {usedIds.has(asset.id) ? ` · ${t("editor.mediaUsed")}` : ""}
                 </p>
+                {scenes || silences ? (
+                  <p className="mt-0.5 text-[9.5px] text-muted-foreground/70 mono-num">
+                    {scenes ? `${scenes} ${t("editor.scenes")}` : ""}
+                    {scenes && silences ? " · " : ""}
+                    {silences ? `${silences} ${t("editor.silences")}` : ""}
+                  </p>
+                ) : null}
               </div>
+              {scenes && usedIds.has(asset.id) ? (
+                <button
+                  type="button"
+                  title={t("editor.cutAtScenes")}
+                  onClick={() => onCutScenes(asset)}
+                  className="rounded p-1 text-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary"
+                >
+                  <Scissors className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
               <button
                 type="button"
                 title={t("editor.addToTimeline")}
@@ -77,6 +106,20 @@ export default function MediaPanel({ projectId, media, timeline, onAdd, onAddTex
           className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-muted-foreground hover:bg-white/5 hover:text-foreground"
         >
           <Type className="h-3.5 w-3.5" /> {t("text.role.caption")}
+        </button>
+        <button
+          type="button"
+          onClick={() => onAddTrack("video")}
+          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-muted-foreground hover:bg-white/5 hover:text-foreground"
+        >
+          <Layers className="h-3.5 w-3.5" /> {t("editor.addVideoTrack")}
+        </button>
+        <button
+          type="button"
+          onClick={() => onAddTrack("audio")}
+          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-muted-foreground hover:bg-white/5 hover:text-foreground"
+        >
+          <Layers className="h-3.5 w-3.5" /> {t("editor.addAudioTrack")}
         </button>
       </div>
     </div>

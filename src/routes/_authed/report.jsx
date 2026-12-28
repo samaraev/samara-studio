@@ -45,7 +45,7 @@ const CONTENT = {
         items: [
           "File System Access + OPFS workspace replaced by a cloud storage adapter; the editor never reads a local path.",
           "FreeCut's local AI (Parakeet, Whisper, Kokoro, MusicGen) disabled — the Windows worker is the single AI system.",
-          "Upstream React component tree not vendored: it needs Tailwind v4 + vite-plus, mediabunny, react-virtual and ~2,900 modules that are not installable in this runtime.",
+          "Upstream React component tree not mounted: it needs Tailwind v4 (this app runs v3.4 with a config theme), vite-plus, mediabunny, react-virtual and ~2,900 modules, plus its OPFS / File System Access storage and WebGPU compositor. Full audit and recommended path: docs/freecut-integration-audit.md.",
         ],
       },
       {
@@ -82,6 +82,8 @@ const CONTENT = {
           "Actions: poll, claim, progress, complete, cleanup, fail. States: queued, downloading, analysing, rendering, uploading, cleaning, completed, failed.",
           "A new heavy job is refused while a job is active or until the previous job records cleaned_at.",
           "Claim returns the job with media signed for one hour, so the worker needs no bucket credentials.",
+          "Leases: a claim older than 15 minutes is reaped on the next poll, requeued while attempts remain, then failed visibly instead of blocking the queue.",
+          "A failed job retries up to 3 attempts unless the worker explicitly asks not to retry.",
         ],
       },
       {
@@ -91,6 +93,9 @@ const CONTENT = {
           "Open /editor/:projectId, drag clips, trim both edges, split at the playhead, ripple delete, move between tracks, zoom, undo/redo, track lock/hide/mute.",
           "Text overlays and captions with presets, font size, colour, alignment and position; SRT import.",
           "Autosave with checkpoints, version restore, aspect ratio switch, render submission, job states, Russian and English across both surfaces.",
+          "Cloud AI edit: real transcription of the uploaded audio, an LLM cut plan validated against the real durations, then a FreeCut timeline with video, audio and caption items pointing at the uploaded media.",
+          "Browser analysis on upload: metadata, waveform, silence ranges and scene cuts stored with each asset, with a Cut at detected scenes action in the editor.",
+          "Multiple video and audio tracks, trimming, splitting, dragging, captions, volume, fades and crossfades are all real edits on the timeline data.",
         ],
       },
       {
@@ -98,7 +103,7 @@ const CONTENT = {
         items: [
           "Vendoring upstream's component tree and WebGPU compositor (needs the upstream toolchain, planned for the standalone Next.js move).",
           "Real FFmpeg rendering on the worker, and WebCodecs browser export.",
-          "Transcription and AI analysis — the test worker produces a deterministic cut, never fake transcription.",
+          "Word-level caption alignment: the cloud transcript carries no timings, so caption timing follows the cut until the worker's timestamped Whisper refines it.",
           "Keyframe, effect, mask and EQ editing: preserved in the project data, not editable yet.",
           "S3/R2 credentials, so production uploads can switch off the baseline adapter.",
         ],
@@ -106,7 +111,7 @@ const CONTENT = {
       {
         title: "11. How to test",
         items: [
-          "New project → choose AI edit → upload a clip → write a brief → Start AI edit.",
+          "New project → choose AI edit → upload a clip that has speech → write a brief → Start AI edit: it transcribes, plans and writes the timeline in one request, no test worker needed for the edit.",
           "As operator, open Job queue and press the test worker step until the job completes (four steps). The project gains an editable timeline.",
           "Open Edit timeline: drag, trim, split, add a caption, change the aspect ratio. Wait for 'Saved', reload, and confirm the timeline survives.",
           "Press Render final video → the job queues → run the test worker steps → the project shows a preview marked as simulated.",
@@ -151,7 +156,7 @@ const CONTENT = {
         items: [
           "File System Access и OPFS заменены облачным адаптером хранения: редактор не обращается к локальным путям.",
           "Локальный ИИ FreeCut (Parakeet, Whisper, Kokoro, MusicGen) отключён — единственная ИИ-система это Windows-воркер.",
-          "Дерево React-компонентов upstream не перенесено: ему нужны Tailwind v4 + vite-plus, mediabunny, react-virtual и около 2 900 модулей, которые здесь не установить.",
+          "Дерево React-компонентов upstream не подключено: нужны Tailwind v4 (здесь v3.4 с темой в конфиге), vite-plus, mediabunny, react-virtual и около 2 900 модулей, плюс хранилище OPFS / File System Access и WebGPU-композитор. Полный аудит и рекомендуемый путь: docs/freecut-integration-audit.md.",
         ],
       },
       {
@@ -188,6 +193,8 @@ const CONTENT = {
           "Действия: poll, claim, progress, complete, cleanup, fail. Состояния: queued, downloading, analysing, rendering, uploading, cleaning, completed, failed.",
           "Новая тяжёлая задача не принимается, пока есть активная или пока у предыдущей не отмечено cleaned_at.",
           "Claim возвращает задачу с медиа, подписанными на час: воркеру не нужны ключи бакета.",
+          "Аренда: захват старше 15 минут снимается при следующем опросе, задача возвращается в очередь, пока есть попытки, иначе помечается как ошибка — очередь не блокируется.",
+          "Неудачная задача повторяется до 3 попыток, если воркер явно не отказался от повтора.",
         ],
       },
       {
@@ -197,6 +204,9 @@ const CONTENT = {
           "Редактор /editor/:projectId: перетаскивание клипов, обрезка с двух сторон, разрезание по курсору, удаление со сдвигом, перенос между дорожками, масштаб, отмена и повтор, блокировка и скрытие дорожек.",
           "Текстовые оверлеи и субтитры с пресетами, размером, цветом, выравниванием и позицией; импорт SRT.",
           "Автосохранение с контрольными точками, восстановление версий, смена формата, постановка рендера, состояния задач, русский и английский на обоих экранах.",
+          "Облачный ИИ-монтаж: реальная расшифровка загруженного звука, план монтажа от модели с проверкой по фактическим длительностям, затем таймлайн FreeCut с видео, звуком и субтитрами, ссылающимися на загруженные файлы.",
+          "Анализ в браузере при загрузке: метаданные, волновая форма, участки тишины и границы сцен сохраняются у файла; в редакторе есть действие «Нарезать по найденным сценам».",
+          "Несколько видео- и аудиодорожек, обрезка, разрезание, перетаскивание, субтитры, громкость, затухания и переходы — это реальные правки данных таймлайна.",
         ],
       },
       {
@@ -204,7 +214,7 @@ const CONTENT = {
         items: [
           "Перенос дерева компонентов upstream и WebGPU-композитора (нужен инструментарий upstream, планируется при переходе на отдельный Next.js).",
           "Реальный рендер FFmpeg на воркере и экспорт через WebCodecs в браузере.",
-          "Транскрибация и ИИ-анализ: тестовый воркер делает детерминированный монтаж и не имитирует расшифровку.",
+          "Пословная синхронизация субтитров: облачная расшифровка без таймингов, поэтому субтитры идут по монтажу, пока воркер с Whisper и таймстемпами их не уточнит.",
           "Кейфреймы, эффекты, маски и эквалайзер: сохраняются в данных проекта, но пока не редактируются.",
           "Секреты S3/R2, чтобы отключить базовый адаптер загрузки.",
         ],
@@ -212,7 +222,7 @@ const CONTENT = {
       {
         title: "11. Как проверить",
         items: [
-          "Новый проект → «ИИ-монтаж» → загрузите клип → опишите пожелание → «Запустить ИИ-монтаж».",
+          "Новый проект → «ИИ-монтаж» → загрузите клип с речью → опишите пожелание → «Запустить ИИ-монтаж»: расшифровка, план и таймлайн создаются одним запросом, тестовый воркер для монтажа не нужен.",
           "Как оператор откройте «Очередь задач» и нажимайте шаг тестового воркера, пока задача не завершится (четыре шага). В проекте появится редактируемый таймлайн.",
           "Откройте «Редактировать таймлайн»: перетащите клип, обрежьте, разрежьте, добавьте субтитр, смените формат. Дождитесь «Сохранено», перезагрузите страницу и убедитесь, что таймлайн сохранился.",
           "Нажмите «Рендер финального видео» → задача в очереди → пройдите шаги тестового воркера → в проекте появится превью с пометкой об имитации.",

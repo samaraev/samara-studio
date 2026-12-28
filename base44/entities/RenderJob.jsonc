@@ -56,11 +56,13 @@
       "type": "string",
       "enum": [
         "production",
-        "test"
+        "test",
+        "cloud"
       ],
       "enumColors": [
         "green",
-        "yellow"
+        "yellow",
+        "blue"
       ],
       "default": "production"
     },

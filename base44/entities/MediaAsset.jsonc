@@ -48,6 +48,29 @@
         "type": "number"
       }
     },
+    "silences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "scene_cuts": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "analysis_version": {
+      "type": "number"
+    },
     "status": {
       "type": "string",
       "enum": [
