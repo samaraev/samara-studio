@@ -1,0 +1,71 @@
+{
+  "name": "Worker",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "machine": {
+      "type": "string"
+    },
+    "engine": {
+      "type": "string",
+      "enum": [
+        "production",
+        "test"
+      ],
+      "enumColors": [
+        "green",
+        "yellow"
+      ],
+      "default": "production"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "busy",
+        "offline"
+      ],
+      "enumColors": [
+        "green",
+        "yellow",
+        "gray"
+      ]
+    },
+    "last_seen_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "current_job_id": {
+      "type": "string"
+    },
+    "jobs_completed": {
+      "type": "number"
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

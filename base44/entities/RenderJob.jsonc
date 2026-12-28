@@ -1,0 +1,140 @@
+{
+  "name": "RenderJob",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "ai_edit",
+        "final_render"
+      ],
+      "enumColors": [
+        "purple",
+        "blue"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "downloading",
+        "analysing",
+        "rendering",
+        "uploading",
+        "cleaning",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "blue",
+        "yellow",
+        "blue",
+        "gray",
+        "green",
+        "red",
+        "gray"
+      ],
+      "default": "queued"
+    },
+    "progress": {
+      "type": "number",
+      "default": 0
+    },
+    "message": {
+      "type": "string"
+    },
+    "error": {
+      "type": "string"
+    },
+    "engine": {
+      "type": "string",
+      "enum": [
+        "production",
+        "test"
+      ],
+      "enumColors": [
+        "green",
+        "yellow"
+      ],
+      "default": "production"
+    },
+    "worker_id": {
+      "type": "string"
+    },
+    "claimed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "cleaned_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "brief": {
+      "type": "string"
+    },
+    "payload": {
+      "type": "object"
+    },
+    "result_uri": {
+      "type": "string"
+    },
+    "result_is_simulated": {
+      "type": "boolean"
+    },
+    "project_version_id": {
+      "type": "string"
+    },
+    "attempts": {
+      "type": "number",
+      "default": 0
+    }
+  },
+  "required": [
+    "project_id",
+    "kind"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

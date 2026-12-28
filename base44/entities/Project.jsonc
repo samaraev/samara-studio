@@ -1,0 +1,172 @@
+{
+  "name": "Project",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "ai",
+        "manual"
+      ],
+      "enumColors": [
+        "purple",
+        "blue"
+      ],
+      "default": "manual"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "analysing",
+        "ready",
+        "rendering",
+        "failed"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "green",
+        "blue",
+        "red"
+      ],
+      "default": "draft"
+    },
+    "aspect_ratio": {
+      "type": "string",
+      "enum": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:5"
+      ],
+      "default": "16:9"
+    },
+    "content_type": {
+      "type": "string",
+      "enum": [
+        "social",
+        "interview",
+        "course",
+        "event"
+      ],
+      "enumColors": [
+        "pink",
+        "blue",
+        "purple",
+        "green"
+      ]
+    },
+    "width": {
+      "type": "number"
+    },
+    "height": {
+      "type": "number"
+    },
+    "fps": {
+      "type": "number",
+      "default": 30
+    },
+    "language": {
+      "type": "string",
+      "enum": [
+        "en",
+        "ru"
+      ],
+      "default": "en"
+    },
+    "ai_brief": {
+      "type": "string"
+    },
+    "duration_frames": {
+      "type": "number"
+    },
+    "duration_seconds": {
+      "type": "number"
+    },
+    "caption_count": {
+      "type": "number"
+    },
+    "freecut_project": {
+      "type": "object"
+    },
+    "samara_edl": {
+      "type": "object"
+    },
+    "project_meta": {
+      "type": "object"
+    },
+    "unsupported": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "preview_uri": {
+      "type": "string"
+    },
+    "preview_is_simulated": {
+      "type": "boolean"
+    },
+    "thumbnail_url": {
+      "type": "string"
+    },
+    "last_saved_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "version_count": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

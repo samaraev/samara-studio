@@ -1,0 +1,94 @@
+import { Link, useNavigate } from "@tanstack/react-router";
+import { LogOut, Clapperboard, ListChecks, FileText } from "lucide-react";
+import { useAuth } from "@/lib/AuthContext";
+import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+
+export default function AppShell({ children, active }) {
+  const { t, lang, setLang } = useI18n();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const nav = [
+    { key: "nav.projects", to: "/", icon: Clapperboard },
+    { key: "nav.jobs", to: "/jobs", icon: ListChecks },
+    { key: "nav.report", to: "/report", icon: FileText },
+  ];
+
+  return (
+    <div className="min-h-screen surface-0 text-foreground">
+      <header className="sticky top-0 z-30 border-b hairline bg-[hsl(var(--surface-0))]/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-6 px-5">
+          <Link to="/" className="group flex items-baseline gap-2">
+            <span className="text-[15px] font-semibold tracking-[0.22em] text-foreground">
+              SAMARA
+            </span>
+            <span className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
+              Studio
+            </span>
+          </Link>
+
+          <nav className="flex items-center gap-1">
+            {nav.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={cn(
+                    "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground",
+                    active === item.to && "bg-white/5 text-foreground",
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  {t(item.key)}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="ml-auto flex items-center gap-3">
+            <div className="flex items-center rounded-md border hairline p-0.5">
+              {["en", "ru"].map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLang(code)}
+                  aria-pressed={lang === code}
+                  className={cn(
+                    "rounded px-2 py-1 text-[11px] font-medium uppercase tracking-wider transition-colors",
+                    lang === code
+                      ? "bg-white/10 text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+            <div className="hidden items-center gap-2 sm:flex">
+              <div className="grid h-7 w-7 place-items-center rounded-full bg-white/8 text-[11px] font-semibold text-white/80">
+                {(user?.full_name || user?.email || "?").slice(0, 1).toUpperCase()}
+              </div>
+              <span className="max-w-[150px] truncate text-[12px] text-muted-foreground">
+                {user?.full_name || user?.email}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                navigate({ to: "/" });
+              }}
+              title={t("nav.signout")}
+              className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+            >
+              <LogOut className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-[1400px] px-5 pb-20 pt-8">{children}</main>
+    </div>
+  );
+}
