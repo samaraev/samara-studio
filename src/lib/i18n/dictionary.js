@@ -19,6 +19,7 @@ export const dictionary = {
     "audit.subtitle":
       "What the backend enforces today, what the Windows machine must provide, and what still blocks the first real job.",
     "audit.operatorOnly": "Only the workspace operator can read this audit.",
+    "audit.download": "Download the worker API document (Markdown)",
     "nav.signout": "Sign out",
     "nav.language": "Language",
 
@@ -410,6 +411,7 @@ export const dictionary = {
     "audit.subtitle":
       "Что бэкенд обеспечивает уже сейчас, что должна предоставить машина с Windows и что ещё блокирует первое реальное задание.",
     "audit.operatorOnly": "Этот аудит доступен только оператору рабочего пространства.",
+    "audit.download": "Скачать документ по API воркера (Markdown)",
     "nav.signout": "Выйти",
     "nav.language": "Язык",
 

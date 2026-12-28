@@ -1,0 +1,576 @@
+# Samara Studio — Windows worker API audit and reference
+
+**App:** https://samara-edit-flow.base44.app
+**Worker endpoint:** `POST https://samara-edit-flow.base44.app/api/public-routes/worker`
+**Machine:** Windows 11, RTX 5070 Ti Laptop 12 GB, 32 GB RAM, Rust worker at `C:\SamaraStudio`
+**Local engines:** whisper.cpp (CPU), Basalt on `http://127.0.0.1:8080/v1`, FFmpeg
+**Document version:** 2, 28 December 2026
+
+No secret values appear in this document. Only secret names.
+
+---
+
+## 1. Exact production endpoint
+
+```
+POST https://samara-edit-flow.base44.app/api/public-routes/worker
+```
+
+- One single URL for every operation. The operation is chosen by the `action` field in the JSON
+  body, not by the path.
+- Multipart uploads use the same URL with `content-type: multipart/form-data`.
+- There is no GET handler. A GET returns the app shell (HTML), so a GET proves nothing about the
+  endpoint; only a POST tells you the truth.
+- The route lives under `/api/public-routes/` because that is the only prefix reachable for callers
+  who do not have a Base44 login. The worker never logs into the app.
+- The machine makes outbound HTTPS calls only. Nothing connects inbound to the PC, and no port is
+  opened on it.
+
+## 2. HTTP methods and authentication
+
+| Item | Value |
+|------|-------|
+| Method | `POST` for every operation, including uploads |
+| Auth header | `x-worker-token: <WORKER_TOKEN secret>` |
+| Alternative header | `Authorization: Bearer <WORKER_TOKEN secret>` |
+| Content type | `application/json`, or `multipart/form-data` for uploads |
+| Machine identity | `worker_id` field in every JSON body, must equal the `WORKER_ID` secret |
+| Rate limiting | None at the endpoint. The worker polls on a timer; a busy loop is not needed |
+
+Authentication is checked as the first statement of the handler, before any database access. The
+token is a backend secret: it is never sent to a browser, never appears in the app's client code,
+and never appears in a signed URL.
+
+Request flow for every call:
+
+1. `WORKER_TOKEN` read from the app secrets. If unset → `503 worker_token_not_configured`.
+2. Token compared with the header. Mismatch or missing → `401 unauthorized`.
+3. If the body is multipart, it is treated as an upload (token only, no identity pin).
+4. Otherwise the JSON body is parsed. Bad JSON → `400 invalid_json`.
+5. `WORKER_ID` read from the app secrets. If unset → `503 worker_id_not_configured`.
+6. `worker_id` compared with `WORKER_ID`. Mismatch → `403 worker_not_authorised`.
+7. `action` dispatched. Unknown action → `400 unknown_action`.
+
+## 3. Operations and exact request schemas
+
+Every JSON request contains `action` and `worker_id`. `telemetry` is optional on every call and
+merges into the machine record.
+
+### 3.1 `heartbeat`
+Also the registration call: the first heartbeat creates the machine record. Send every 10–30 s.
+
+```json
+{
+  "action": "heartbeat",
+  "worker_id": "samara-win-01",
+  "status": "idle",
+  "current_job_id": "",
+  "jobs_completed": 0,
+  "telemetry": {
+    "worker_version": "1.1.0",
+    "machine": "MSI Vector A16 HX",
+    "name": "Windows worker",
+    "model_id": "basalt",
+    "model_endpoint": "http://127.0.0.1:8080/v1",
+    "model_status": "ok",
+    "transcription_status": "ok",
+    "render_status": "ok",
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+    "gpu_memory_total_mb": 12282,
+    "gpu_memory_used_mb": 512,
+    "gpu_utilization_pct": 3,
+    "ram_total_mb": 32768,
+    "ram_used_mb": 12000,
+    "cpu_load_pct": 21,
+    "disk_free_gb": 412.5,
+    "rust_engine_version": "0.9.0",
+    "ffmpeg_version": "7.1",
+    "edl_version": "1",
+    "transcription_engine": "whisper.cpp ggml-base",
+    "visual_engine": "rust-scene-detect",
+    "last_restart_at": "2026-12-28T18:40:00Z",
+    "last_error": "",
+    "capabilities": ["transcribe", "analyse", "plan", "render"],
+    "queue_depth": 0
+  },
+  "lines": [
+    { "level": "info", "stage": "boot", "message": "worker started, engines probed" }
+  ]
+}
+```
+
+Field notes:
+- `status`: `idle` | `busy` | `paused` | `offline`. A paused machine stays paused: the endpoint
+  forces `paused` when the operator has paused claims, so the worker cannot override it.
+- `model_status`, `transcription_status`, `render_status`: `ok` | `unreachable` | `unknown`.
+- Numbers must be non-negative; anything else is ignored.
+- `capabilities`: up to 20 strings.
+- `lines`: up to 40 log records per call, stored in the worker log.
+
+### 3.2 `poll`
+Lists the queue without claiming. Also reaps expired leases.
+
+```json
+{ "action": "poll", "worker_id": "samara-win-01", "telemetry": { "model_status": "ok" } }
+```
+
+### 3.3 `claim`
+Claims the next job. Only one heavy job at a time; a claim is refused until the previous job has
+recorded cleanup.
+
+```json
+{ "action": "claim", "worker_id": "samara-win-01", "telemetry": { "model_status": "ok" } }
+```
+
+Order: `priority` descending, then `created_date` ascending (FIFO within a priority).
+
+### 3.4 `progress`
+Reports stage and progress. **Every progress call renews the 15-minute lease**, so there is no
+separate renew operation.
+
+```json
+{
+  "action": "progress",
+  "worker_id": "samara-win-01",
+  "jobId": "6a1f...",
+  "status": "rendering",
+  "progress": 64,
+  "stage": "render",
+  "message": "FFmpeg libx264 1080x1920 frame 1150/1800",
+  "lines": [
+    { "level": "info", "stage": "render", "message": "frame 1150/1800" }
+  ]
+}
+```
+
+- `status` must be one of the active statuses or it is ignored.
+- `progress` is clamped to 0–100.
+- If the job was cancelled, the response carries `"cancelled": true`. The worker must stop
+  immediately, delete its files and call `cleanup`.
+
+### 3.5 `complete`
+Delivers the result. For `ai_edit` an EDL is mandatory; for `final_render` a file is expected; for
+`diagnostic` a transcript is mandatory.
+
+```json
+{
+  "action": "complete",
+  "worker_id": "samara-win-01",
+  "jobId": "6a1f...",
+  "result_uri": "private://.../render.mp4",
+  "output_asset_id": "private://.../render.mp4",
+  "source_asset_ids": ["asset-a", "asset-b"],
+  "edl": { "fps": 30, "tracks": [], "clips": [], "media": [] },
+  "provenance": {
+    "worker_version": "1.1.0",
+    "model_id": "basalt",
+    "transcription_engine": "whisper.cpp ggml-base",
+    "visual_engine": "rust-scene-detect",
+    "rust_engine_version": "0.9.0",
+    "edl_version": "1",
+    "render_engine": "ffmpeg 7.1 libx264"
+  }
+}
+```
+
+Diagnostic completion:
+
+```json
+{
+  "action": "complete",
+  "worker_id": "samara-win-01",
+  "jobId": "6a1f...",
+  "transcript": "Привет, это проверка связи.",
+  "transcript_uri": "private://.../transcript.json",
+  "source_asset_ids": ["diag-1700000000"],
+  "provenance": { "transcription_engine": "whisper.cpp ggml-base" }
+}
+```
+
+Rules enforced by the server:
+- The call is idempotent. A repeat returns `alreadyCompleted: true` and changes nothing.
+- Media ids the worker reports are re-resolved against the project's own `MediaAsset` records.
+  Storage URIs, durations, dimensions and fps always come from the database, so a timeline can
+  never point at a foreign file. Unknown ids are dropped.
+- A diagnostic never touches a project.
+
+### 3.6 `cleanup`
+Confirms the machine's temporary files are gone and releases the machine.
+
+```json
+{ "action": "cleanup", "worker_id": "samara-win-01", "jobId": "6a1f..." }
+```
+
+A cancelled job stays cancelled. Cleanup only records `cleaned_at` and frees the machine.
+
+### 3.7 `fail`
+Reports a failure.
+
+```json
+{
+  "action": "fail",
+  "worker_id": "samara-win-01",
+  "jobId": "6a1f...",
+  "error": "local_model_error: POST /v1/chat/completions returned 500",
+  "retry": false,
+  "message": "The local model refused the planning request.",
+  "lines": [
+    { "level": "error", "stage": "plan", "message": "model returned 500" }
+  ]
+}
+```
+
+- `retry` omitted or `true`: the job is requeued while `attempts < 3`.
+- `retry: false`: the job fails immediately. Use it for configuration problems (missing model,
+  missing engine) that a retry cannot fix.
+- On final failure the project is marked `failed` so the customer sees it.
+
+### 3.8 `log`
+Pushes log lines without a state change.
+
+```json
+{
+  "action": "log",
+  "worker_id": "samara-win-01",
+  "lines": [ { "level": "warn", "stage": "audio", "message": "clip has no audio stream" } ]
+}
+```
+
+### 3.9 `upload` (multipart)
+```text
+POST /api/public-routes/worker
+x-worker-token: <WORKER_TOKEN>
+content-type: multipart/form-data; boundary=...
+
+fields: action=upload, jobId=<id>, worker_id=<id>, file=<binary>
+```
+The file is stored privately. Maximum 90 MB per request.
+
+## 4. Response schemas and status codes
+
+### 4.1 Status codes
+
+| Code | Body | When |
+|------|------|------|
+| 200 | operation-specific | Success |
+| 400 | `{"error":"invalid_json"}` | Body is not JSON |
+| 400 | `{"error":"unknown_action"}` | `action` not recognised |
+| 400 | `{"error":"jobId_required"}` | `jobId` missing on progress/complete/cleanup/fail |
+| 400 | `{"error":"invalid_form"}` / `{"error":"file_required"}` | Bad multipart upload |
+| 401 | `{"error":"unauthorized"}` | Token missing or wrong |
+| 403 | `{"error":"worker_not_authorised","message":"..."}` | `worker_id` ≠ `WORKER_ID` |
+| 413 | `{"error":"file_too_large","message":"The render is N MB. ..."}` | Upload over 90 MB |
+| 422 | `{"error":"edl_required"}` | `ai_edit` completed without an EDL |
+| 422 | `{"error":"invalid_edl"}` | EDL has no usable clips |
+| 422 | `{"error":"empty_timeline"}` | EDL converted to an empty timeline |
+| 422 | `{"error":"transcript_required"}` | Diagnostic completed without a transcript |
+| 503 | `{"error":"worker_token_not_configured","message":"..."}` | `WORKER_TOKEN` unset |
+| 503 | `{"error":"worker_id_not_configured","message":"..."}` | `WORKER_ID` unset |
+
+### 4.2 `heartbeat` response
+```json
+{
+  "worker": {
+    "id": "rec...", "worker_id": "samara-win-01", "engine": "production",
+    "status": "idle", "paused": false,
+    "last_seen_at": "2026-12-28T19:04:11.220Z",
+    "jobs_completed": 12,
+    "model_status": "ok", "transcription_status": "ok", "render_status": "ok",
+    "config": { "model_endpoint": "http://127.0.0.1:8080/v1", "model_id": "basalt" }
+  },
+  "paused": false,
+  "config": { "model_endpoint": "http://127.0.0.1:8080/v1", "model_id": "basalt" },
+  "queue_depth": 2
+}
+```
+`config` carries the settings saved on the Processing page. The worker applies them over
+`config.json` at startup and on every poll, so the dashboard is not cosmetic.
+
+### 4.3 `poll` response
+```json
+{
+  "reaped": [ { "id": "6a1e...", "action": "requeued" } ],
+  "paused": false,
+  "queue_depth": 2,
+  "config": { "model_id": "basalt" },
+  "jobs": [
+    { "id": "6a1f...", "kind": "ai_edit", "project_id": "proj...",
+      "created_date": "2026-12-28T18:59:00.000Z", "priority": 0,
+      "brief": "60 second cut for Instagram" }
+  ]
+}
+```
+`reaped[].action` is `requeued` or `failed`.
+
+### 4.4 `claim` response, claimed
+```json
+{
+  "job": {
+    "id": "6a1f...", "kind": "ai_edit", "project_id": "proj...",
+    "status": "downloading", "stage": "downloading", "progress": 5,
+    "attempts": 1, "claimed_at": "2026-12-28T19:05:00.000Z",
+    "engine": "production", "provider": "local_windows",
+    "worker_id": "samara-win-01",
+    "brief": "60 second cut for Instagram",
+    "payload": {
+      "project": { "id": "proj...", "name": "Launch teaser", "aspect_ratio": "9:16",
+        "width": 1080, "height": 1920, "fps": 30, "language": "ru",
+        "brief": "60 second cut for Instagram" },
+      "media": [
+        { "id": "asset-a", "name": "A001.mp4", "kind": "video",
+          "mime_type": "video/mp4", "duration_seconds": 42.5,
+          "width": 1920, "height": 1080, "fps": 30,
+          "file_uri": "private://...", "url": "https://...signed...",
+          "silences": [], "scene_cuts": [] }
+      ],
+      "output": { "width": 1080, "height": 1920, "fps": 30 }
+    }
+  },
+  "config": { "model_id": "basalt" }
+}
+```
+
+### 4.5 `claim` response, nothing to do
+```json
+{ "job": null, "reason": "queue_empty" }
+```
+`reason` values: `queue_empty`, `worker_busy`, `paused`, `project_missing`, `no_media`.
+A refused claim never burns an attempt, except `project_missing` / `no_media`, which fail the job.
+
+### 4.6 `progress` response
+```json
+{ "job": { "id": "6a1f...", "status": "rendering", "progress": 64, "stage": "render" } }
+```
+Cancelled:
+```json
+{ "job": { "id": "6a1f...", "status": "cancelled" }, "cancelled": true }
+```
+
+### 4.7 `complete` response
+```json
+{ "job": { "id": "6a1f...", "status": "uploading", "progress": 90 },
+  "versionId": "ver...", "durationFrames": 1800 }
+```
+Already delivered:
+```json
+{ "job": { "id": "6a1f...", "status": "completed" }, "alreadyCompleted": true }
+```
+Diagnostic: `{ "job": { ... "status": "cleaning", "result_transcript": "..." } }`
+
+### 4.8 `cleanup` response
+```json
+{ "job": { "id": "6a1f...", "status": "completed", "progress": 100,
+    "completed_at": "2026-12-28T19:21:00.000Z", "cleaned_at": "2026-12-28T19:21:04.000Z" },
+  "worker": { "worker_id": "samara-win-01", "status": "idle", "jobs_completed": 13 } }
+```
+
+### 4.9 `fail` response
+```json
+{ "job": { "id": "6a1f...", "status": "queued", "attempts": 1,
+    "error": "local_model_error: ..." },
+  "retryScheduled": true,
+  "worker": { "worker_id": "samara-win-01", "status": "idle" } }
+```
+
+### 4.10 `log` response
+```json
+{ "stored": 1 }
+```
+
+### 4.11 `upload` response
+```json
+{ "file_uri": "private://.../render.mp4", "name": "render.mp4",
+  "size": 81234567, "content_type": "video/mp4" }
+```
+
+## 5. Worker registration and heartbeat examples
+
+There is no separate registration step. The machine exists in the app the moment its first
+heartbeat succeeds. That first call creates the record with `engine: production`, `status: idle`
+and the identity from the secret.
+
+First contact, PowerShell on the PC:
+
+```powershell
+$body = @{
+  action    = "heartbeat"
+  worker_id = "samara-win-01"
+  status    = "idle"
+  telemetry = @{ worker_version = "1.1.0"; model_status = "ok" }
+} | ConvertTo-Json -Depth 5
+
+Invoke-RestMethod -Method Post `
+  -Uri "https://samara-edit-flow.base44.app/api/public-routes/worker" `
+  -Headers @{ "x-worker-token" = $env:SAMARA_WORKER_TOKEN } `
+  -ContentType "application/json" -Body $body
+```
+
+Steady state: the same call every 10–30 s, with `current_job_id` set while a job runs, and
+`lines` carrying anything worth keeping.
+
+What the operator then sees on the Processing page: online/offline (online means a heartbeat in
+the last 90 s), last heartbeat, worker id and version, current job, GPU name and VRAM, RAM, CPU,
+disk free, Whisper status, Basalt status and latency, FFmpeg status, engine versions, last
+successful job and last error.
+
+## 6. Job polling and claiming examples
+
+Poll (look, do not take):
+```json
+{ "action": "poll", "worker_id": "samara-win-01", "telemetry": { "model_status": "ok" } }
+```
+
+Claim (take the next one):
+```json
+{ "action": "claim", "worker_id": "samara-win-01", "telemetry": { "model_status": "ok" } }
+```
+
+Loop shape used by the worker:
+
+1. Poll every 5 s while idle. If `queue_depth > 0`, claim.
+2. If `claim` returns `job: null`, honour `reason`: `paused` → back off a minute, `worker_busy` →
+   finish the current job first, `queue_empty` → poll again.
+3. On a claimed job: download the media, run the job, report progress, upload, complete, clean up.
+4. Never claim a second job while one is unfinished. The endpoint refuses it anyway.
+
+## 7. Progress, completion and failure examples
+
+Progress during download, analysis, render and upload:
+```json
+{ "action": "progress", "worker_id": "samara-win-01", "jobId": "6a1f...",
+  "status": "analysing", "progress": 35, "stage": "transcribe",
+  "message": "whisper.cpp: 480 s audio" }
+```
+```json
+{ "action": "progress", "worker_id": "samara-win-01", "jobId": "6a1f...",
+  "status": "rendering", "progress": 70, "stage": "render",
+  "message": "FFmpeg 1080x1920 libx264" }
+```
+
+Completion of an AI edit: `complete` with `edl` and `provenance`, then `cleanup`.
+
+Completion of a render: upload the file (`file_uri`), then `complete` with
+`result_uri = file_uri`, then `cleanup`.
+
+Failure that should not retry:
+```json
+{ "action": "fail", "worker_id": "samara-win-01", "jobId": "6a1f...",
+  "error": "local_model_unreachable: connection refused 127.0.0.1:8080",
+  "retry": false }
+```
+
+Failure that may retry: omit `retry`, and the queue requeues up to three attempts.
+
+Cancellation: the operator or the customer cancels in the app. The next `progress` returns
+`cancelled: true`; the worker stops, deletes the work directory and calls `cleanup`.
+
+## 8. Signed download and upload procedures
+
+### Download (backend → worker)
+1. `claim` returns `payload.media[].url`, a signed URL valid for one hour, minted server-side for
+   that private file.
+2. The worker downloads with a plain HTTPS GET. No credentials are attached and none are needed.
+3. If the URL expires mid-download (a very large file), call `progress` and re-`claim` logic is not
+   needed: the URL is re-issued on the next claim after the lease expires.
+
+### Upload (worker → backend)
+1. `POST` the same endpoint with `multipart/form-data`, fields `action=upload`, `jobId`,
+   `worker_id`, and the file.
+2. The response is `{ "file_uri": "private://..." }`. Store that string, never the signed URL.
+3. Pass the `file_uri` as `result_uri` in `complete`. A transcript JSON uploads the same way and is
+   passed as `transcript_uri`.
+4. Limit: 90 MB per request. Larger exports need object storage (S3/R2) with presigned PUT, which
+   is not configured yet, so keep renders under the cap until it is.
+
+### Cleanup
+Delete the job directory before calling `cleanup`. On failure, delete it too. Files left behind by
+a crash are removed by the next job, which wipes its own directory on start.
+
+## 9. The two connectivity commands
+
+Run both on the Windows PC, in PowerShell, in the same session where `SAMARA_WORKER_TOKEN` is set.
+
+**Command 1 — authenticated heartbeat (proves connectivity, token, identity, database write):**
+
+```powershell
+curl.exe -s -X POST https://samara-edit-flow.base44.app/api/public-routes/worker `
+  -H "content-type: application/json" `
+  -H "x-worker-token: $env:SAMARA_WORKER_TOKEN" `
+  -d "{\"action\":\"heartbeat\",\"worker_id\":\"samara-win-01\",\"status\":\"idle\",\"telemetry\":{\"worker_version\":\"1.1.0\",\"model_status\":\"ok\"}}"
+```
+
+Expected: HTTP 200 with `{"worker":{...},"paused":false,"config":...,"queue_depth":0}`.
+Then the Processing page shows the machine online.
+
+**Command 2 — unauthenticated negative test (proves the gate):**
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}`n" -X POST https://samara-edit-flow.base44.app/api/public-routes/worker `
+  -H "content-type: application/json" `
+  -d "{\"action\":\"poll\",\"worker_id\":\"x\"}"
+```
+
+Expected: `401`.
+
+Interpretation:
+
+| Result | Meaning |
+|--------|---------|
+| 200 on command 1 | Endpoint deployed, token correct, identity correct, database writable |
+| 401 on command 1 | Token differs from `WORKER_TOKEN`, or the header is malformed |
+| 403 on command 1 | `worker_id` differs from `WORKER_ID`, character for character |
+| 503 | A secret is unset in the app |
+| 404 or HTML | The published build does not contain the route: republish |
+| Anything but 401 on command 2 | The gate is not doing its job: stop and investigate |
+
+## 10. Required backend secret names
+
+| Secret | Required | Purpose |
+|--------|----------|---------|
+| `WORKER_TOKEN` | Yes | Shared secret the machine presents on every call. Unset → every request gets 503 |
+| `WORKER_ID` | Yes | The single authorised machine identity. Unset → every request gets 503; mismatch → 403 |
+
+Both are set in the app's secrets, never in `config.json` and never in the browser. On the machine
+the token lives in the environment variable `SAMARA_WORKER_TOKEN`, set at machine scope:
+
+```powershell
+setx /M SAMARA_WORKER_TOKEN "<the WORKER_TOKEN value>"
+```
+
+A new shell must show it (`$env:SAMARA_WORKER_TOKEN`). `config.json` holds `worker_id` only, and it
+must equal `WORKER_ID` exactly.
+
+Rotation: change the secret in the app, then update the machine variable, then restart the worker.
+Between those two steps every call returns 401, which is expected and visible.
+
+## 11. Verified versus unverified
+
+Verified this audit:
+- The token gate runs before any data access: an unauthenticated POST returns 401 (observed).
+- Both secrets exist in the app.
+- `WORKER_ID` is mandatory in code, and the multipart upload path requires the token (it does not
+  pin `worker_id`; the token alone is enough there).
+
+Not verified, and not claimed anywhere:
+- Any authenticated request, from this environment or from the PC. The token value is a secret and
+  was never available to the builder.
+- The published build containing this document's version of the endpoint.
+- The Rust engine's real CLI against the command templates.
+- The Basalt model id, context window and structured-output behaviour.
+- Timings for whisper.cpp, Basalt and FFmpeg on this hardware.
+- Renders above 90 MB.
+
+## 12. Diagnostic transcription test
+
+Operator-only, one at a time, no project touched:
+
+1. Processing page → **Diagnostic transcription test** → choose a short audio clip.
+2. The browser uploads it privately (stored privately) and queues a `diagnostic` job.
+3. The worker claims it, downloads it with a signed URL, runs the configured `transcribe_command`
+   (whisper.cpp) on the file.
+4. It normalises the transcript, uploads `transcript.json`, and sends the text with `complete`.
+5. The backend stores it, records provenance, and `cleanup` completes the job.
+6. The transcript and a link to the JSON appear in the panel.
+
+This is the shortest honest proof that token, identity, claim, download, whisper.cpp and upload all
+work together. There is no cloud transcription anywhere in the path.

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle, CheckCircle2, ClipboardCheck, Info, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, Info, ShieldCheck } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
+import { Button } from "@/components/ui/button";
 import { AUDIT } from "@/content/preInstallAudit";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
@@ -45,6 +46,13 @@ function AuditPage() {
       <div className="rise max-w-3xl">
         <h1 className="text-[22px] font-semibold tracking-[-0.01em]">{t("audit.title")}</h1>
         <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">{t("audit.subtitle")}</p>
+
+        <Button asChild variant="outline" size="sm" className="mt-4">
+          <a href="/api/public-routes/worker-audit" download>
+            <Download className="h-3.5 w-3.5" strokeWidth={1.8} />
+            {t("audit.download")}
+          </a>
+        </Button>
 
         <section className="mt-6 rounded-lg border border-amber-400/25 bg-amber-400/[0.06] p-4">
           <p className="flex items-center gap-2 text-[13px] font-semibold text-amber-100">
