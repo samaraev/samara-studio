@@ -4,7 +4,7 @@
 **Worker endpoint:** `POST https://samara-edit-flow.base44.app/api/public-routes/worker`
 **Machine:** Windows 11, RTX 5070 Ti Laptop 12 GB, 32 GB RAM, Rust worker at `C:\SamaraStudio`
 **Local engines:** whisper.cpp (CPU), Basalt on `http://127.0.0.1:8080/v1`, FFmpeg
-**Document version:** 2, 28 December 2026
+**Document version:** 3, 28 December 2026 (adds `job_kind` to `claim`)
 
 No secret values appear in this document. Only secret names.
 
@@ -123,6 +123,25 @@ recorded cleanup.
 ```
 
 Order: `priority` descending, then `created_date` ascending (FIFO within a priority).
+
+Optional `job_kind` restricts the claim to one kind of job:
+
+```json
+{ "action": "claim", "worker_id": "samara-win-01", "job_kind": "diagnostic" }
+```
+
+- Allowed values: `ai_edit`, `final_render`, `diagnostic`. Anything else → `400 invalid_job_kind`.
+- When supplied, only jobs whose `kind` matches exactly are claimable. The restriction is applied
+  in the database query itself (`status: queued`, `engine: production`, `kind: <job_kind>`), before
+  any job is leased or assigned to the worker, and again when the candidate is picked.
+- A `diagnostic` claim therefore never takes an `ai_edit` or `final_render` job, even one with a
+  higher `priority`. If no diagnostic is queued it answers `{"job":null,"reason":"queue_empty"}`,
+  exactly as an empty queue does.
+- Omitted, `null` or blank means any kind, so the production worker's behaviour is unchanged.
+  Priority ordering, FIFO inside a priority, the 15-minute lease, the one-heavy-job rule, the
+  paused state and the worker identity check are untouched.
+- A diagnostic run is the intended use: it lets the machine prove transcription without touching a
+  customer project while a render is queued.
 
 ### 3.4 `progress`
 Reports stage and progress. **Every progress call renews the 15-minute lease**, so there is no
@@ -256,6 +275,7 @@ The file is stored privately. Maximum 90 MB per request.
 | 400 | `{"error":"invalid_json"}` | Body is not JSON |
 | 400 | `{"error":"unknown_action"}` | `action` not recognised |
 | 400 | `{"error":"jobId_required"}` | `jobId` missing on progress/complete/cleanup/fail |
+| 400 | `{"error":"invalid_job_kind","message":"job_kind must be one of: ai_edit, final_render, diagnostic."}` | `claim` with an unknown `job_kind` |
 | 400 | `{"error":"invalid_form"}` / `{"error":"file_required"}` | Bad multipart upload |
 | 401 | `{"error":"unauthorized"}` | Token missing or wrong |
 | 403 | `{"error":"worker_not_authorised","message":"..."}` | `worker_id` ≠ `WORKER_ID` |
@@ -335,6 +355,7 @@ The file is stored privately. Maximum 90 MB per request.
 { "job": null, "reason": "queue_empty" }
 ```
 `reason` values: `queue_empty`, `worker_busy`, `paused`, `project_missing`, `no_media`.
+A `claim` carrying `job_kind` also answers `queue_empty` when no job of that kind is waiting.
 A refused claim never burns an attempt, except `project_missing` / `no_media`, which fail the job.
 
 ### 4.6 `progress` response
@@ -546,6 +567,10 @@ Between those two steps every call returns 401, which is expected and visible.
 ## 11. Verified versus unverified
 
 Verified this audit:
+- The kind-restricted claim: six automated tests (`node --test tests/worker-claim.test.js`, all
+  passing) prove a `diagnostic` claim skips a higher-priority `ai_edit` job, that an empty
+  diagnostic queue answers `queue_empty`, that `final_render` cannot take a diagnostic, and that
+  the unrestricted claim keeps priority-then-FIFO ordering.
 - The token gate runs before any data access: an unauthenticated POST returns 401 (observed).
 - Both secrets exist in the app.
 - `WORKER_ID` is mandatory in code, and the multipart upload path requires the token (it does not

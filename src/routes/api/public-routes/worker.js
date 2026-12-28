@@ -15,6 +15,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { secrets } from "base44:runtime";
 import { samaraToFreecut } from "@/lib/edl/freecut";
 import { edlDurationFrames } from "@/lib/edl/samara";
+import { JOB_KINDS, claimFilter, normalizeJobKind, selectClaimCandidate } from "@/lib/worker/claim-queue";
 
 const ACTIVE = ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"];
 const HEAVY = ["downloading", "analysing", "rendering", "uploading", "cleaning"];
@@ -443,6 +444,20 @@ export const Route = createFileRoute("/api/public-routes/worker")({
         }
 
         if (action === "claim") {
+          // Optional job_kind restricts the claim to one kind of job. Absent means any kind, so the
+          // production worker keeps its current behaviour.
+          const requestedKind = normalizeJobKind(body?.job_kind);
+          if (requestedKind.error) {
+            return json(
+              {
+                error: "invalid_job_kind",
+                message: `job_kind must be one of: ${JOB_KINDS.join(", ")}.`,
+              },
+              400,
+            );
+          }
+          const jobKind = requestedKind.kind;
+
           await reapStaleJobs(base44);
           if (paused) {
             await heartbeat(base44, workerId, { status: "paused", telemetry: telemetryOf(body) });
@@ -460,10 +475,11 @@ export const Route = createFileRoute("/api/public-routes/worker")({
             });
           }
 
-          const queued = jobs
-            .filter((job) => job.status === "queued" && job.engine === "production")
-            .sort((a, b) => (num(b.priority) - num(a.priority)) || (new Date(a.created_date) - new Date(b.created_date)));
-          const next = queued[0];
+          // The kind restriction goes into the database query, before any job is leased.
+          const queued = asItems(
+            await base44.entities.RenderJob.filter(claimFilter(jobKind), { sort: "created_date", limit: 60 }),
+          );
+          const next = selectClaimCandidate(queued, jobKind);
           if (!next) {
             await heartbeat(base44, workerId, { status: "idle", current_job_id: "", telemetry: telemetryOf(body) });
             return json({ job: null, reason: "queue_empty" });
