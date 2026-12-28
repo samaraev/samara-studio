@@ -14,7 +14,7 @@ export const AUDIT = {
       "The four Rust engine commands in config.json are templates. Every flag has to match your binary's real CLI, or the first job fails immediately.",
       "The local model endpoint and id are unverified: http://127.0.0.1:1234/v1 and basalt-qwen are placeholders. The worker probes /models and calls /chat/completions.",
       "The version fields are empty, so provenance would record blanks for the Rust engine, transcription, visual analysis, render engine and FFmpeg.",
-      "The large-file storage plane is built but no bucket is connected: until the S3 secrets are added, uploads and renders above 90 MB are refused.",
+      "Large-file storage is verified against the live bucket (91 MB uploaded directly, downloaded through a signed worker URL, render delivered back), but the worker's own authenticated output upload has not been exercised from the Windows machine yet.",
       "Nothing has run end to end: no job has been claimed, transcribed, planned, rendered or uploaded by this code.",
     ],
     sections: [
@@ -95,7 +95,7 @@ export const AUDIT = {
         items: [
           "No timing is known. Whisper, the model call and FFmpeg have never run here, so queue waits stay unpredictable until the first real job.",
           "The editor uses FreeCut's schema and utilities, not its React component tree.",
-          "Bucket support is implemented but unconfigured: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are not set.",
+          "Verified against the live bucket: HEAD, listing, presigned PUT and GET, multipart with ETags, deletion and CORS from the app origin all pass.",
           "Browser analysis is deterministic (metadata, waveform, silence, scene cuts). It is not AI.",
           "Keyframes, effects, masks and EQ are preserved in the project data but not editable.",
           "If the laptop is off, jobs wait. That is the architecture, not a fault.",
@@ -129,7 +129,7 @@ export const AUDIT = {
       "Четыре команды Rust-движка в config.json — шаблоны. Каждый флаг должен совпадать с реальным CLI вашего бинарника, иначе первое задание сразу завершится ошибкой.",
       "Адрес и идентификатор локальной модели не проверены: http://127.0.0.1:1234/v1 и basalt-qwen — заглушки. Воркер обращается к /models и /chat/completions.",
       "Поля версий пусты, поэтому в происхождении обработки останутся пустые значения для Rust-движка, расшифровки, визуального анализа, рендера и FFmpeg.",
-      "Хранилище больших файлов реализовано, но бакет не подключён: пока нет секретов S3, загрузки и рендеры больше 90 МБ отклоняются.",
+      "Хранилище больших файлов проверено на реальном бакете (91 МБ загружены напрямую, скачаны по подписанной ссылке воркера, рендер доставлен обратно), но собственная загрузка результата с машины ещё не проверена.",
       "Сквозного запуска не было: ни одно задание этим кодом не забрано, не расшифровано, не спланировано, не отрендерено и не загружено.",
     ],
     sections: [
@@ -210,7 +210,7 @@ export const AUDIT = {
         items: [
           "Время выполнения неизвестно. Whisper, вызов модели и FFmpeg здесь ещё не запускались, поэтому ожидание в очереди непредсказуемо до первого реального задания.",
           "Редактор использует схему и утилиты FreeCut, но не его дерево React-компонентов.",
-          "Поддержка бакета реализована, но не настроена: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID и S3_SECRET_ACCESS_KEY не заданы.",
+          "Проверено на реальном бакете: HEAD, список объектов, подписанные PUT и GET, multipart с ETag, удаление и CORS с домена приложения работают.",
           "Анализ в браузере детерминированный (метаданные, волновая форма, тишина, границы сцен). Это не ИИ.",
           "Кейфреймы, эффекты, маски и эквалайзер сохраняются в данных проекта, но не редактируются.",
           "Если ноутбук выключен, задания ждут. Это архитектура, а не сбой.",

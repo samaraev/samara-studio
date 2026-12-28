@@ -734,10 +734,21 @@ Deleting a clip or a project deletes its objects. An upload session that is neve
 the admin page aborts expired multipart uploads on demand (`sweepUploadSessions`), so abandoned
 parts do not sit in the bucket forever.
 
-**What this document does not prove**
+**Verified against the live bucket**
 
-No bucket has been configured in this app yet, so no file larger than 90 MB has actually been
-uploaded, no render has been delivered through the bucket, and the presigned URLs have not been
-exercised against a live provider. The signing code is covered by unit tests (`tests/storage.test.js`)
-but that is not the same as a real transfer. The first real proof is the two-step check on the
-Storage page (Test connection) followed by one upload above 90 MB.
+Run against the configured bucket (`t3.storage.dev`, region `auto`, path style): HEAD bucket, object
+listing, GetBucketLocation, presigned PUT and GET, HEAD object, multipart initiation, two-part upload
+and completion with ETags, object deletion, and the CORS preflight from
+`https://samara-edit-flow.base44.app` all pass. A 95,432,761-byte file (above the 90 MB endpoint
+limit) was uploaded through `createUpload` and `finishUpload`, the stored size was verified server-side
+and by HEAD, three 1 MiB ranges read back through a signed download URL matched the source bytes with
+zero mismatches, a render was uploaded under `renders/<projectId>/`, delivered through the
+customer-facing `outputUrl` function and read back byte-identical, and every test object, upload
+session and record was removed afterwards with no leftover objects and no open multipart sessions.
+
+**What this document still does not prove**
+
+The worker-authenticated actions (`output_session`, `output_part`, `media_url` refresh) have not been
+exercised from the Windows machine, because they require the worker token. The mechanics they call
+were verified directly, and the delivery function was verified end to end, but the authenticated
+contract itself remains unproven until the machine runs one real job.
