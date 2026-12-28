@@ -57,6 +57,8 @@ def load_config() -> dict:
         raise SystemExit(f"Config not found: {path}. Copy config.example.json to config.json first.")
     with path.open("r", encoding="utf-8") as handle:
         config = json.load(handle)
+    if not str(config.get("worker_id", "")).strip():
+        raise SystemExit("config.json must set worker_id to the value stored in the app's WORKER_ID secret.")
     config["_path"] = str(path)
     return config
 

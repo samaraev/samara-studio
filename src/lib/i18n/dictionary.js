@@ -229,6 +229,10 @@ export const dictionary = {
     "processing.waiting": "Waiting for the processing machine",
     "processing.offlineNote":
       "Jobs stay queued until the machine is online. No other provider or machine is ever used.",
+    "processing.setupToken":
+      "The worker token is not set, so the endpoint refuses every request. Set WORKER_TOKEN in the app's secrets.",
+    "processing.setupPin":
+      "The machine identity is not set, so no worker can be authorised. Set WORKER_ID in the app's secrets to the value in the worker's config.json.",
     "processing.privateNote":
       "The model server listens on localhost only. The worker is its only client and nothing is exposed publicly.",
     "project.detail.aiQueued": "Queued for the local processing machine.",
@@ -596,6 +600,10 @@ export const dictionary = {
     "processing.waiting": "Ожидание машины обработки",
     "processing.offlineNote":
       "Задания ждут в очереди, пока машина не появится в сети. Другой провайдер или другая машина не используются.",
+    "processing.setupToken":
+      "Токен воркера не задан, поэтому эндпоинт отклоняет все запросы. Укажите WORKER_TOKEN в секретах приложения.",
+    "processing.setupPin":
+      "Идентификатор машины не задан, поэтому ни один воркер не будет допущен. Укажите в секрете WORKER_ID то же значение, что в config.json воркера.",
     "processing.privateNote":
       "Сервер модели слушает только localhost. Воркер — его единственный клиент, наружу ничего не открыто.",
     "project.detail.aiQueued": "Задание поставлено в очередь для локальной машины.",

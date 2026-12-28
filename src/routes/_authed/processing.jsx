@@ -148,6 +148,7 @@ function ProcessingPage() {
               <WorkerPanel
                 worker={worker}
                 summary={data?.summary}
+                setup={data?.setup}
                 busy={busy === "pause"}
                 onTogglePause={togglePause}
               />

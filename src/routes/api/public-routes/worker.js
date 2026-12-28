@@ -370,10 +370,24 @@ export const Route = createFileRoute("/api/public-routes/worker")({
         }
 
         const action = String(body?.action || "");
+        // Exactly one machine may drive processing. Its identity is a secret, so a worker
+        // that cannot prove it is that machine gets nothing back.
         const pinnedId = secrets.get("WORKER_ID");
-        const workerId = String(body?.worker_id || pinnedId || "windows-worker").slice(0, 80);
-        if (pinnedId && workerId !== pinnedId) {
-          return json({ error: "worker_not_authorised", message: "This worker id is not the authorised machine." }, 403);
+        if (!pinnedId) {
+          return json(
+            {
+              error: "worker_id_not_configured",
+              message: "Set WORKER_ID in the app's secrets to authorise the single processing machine.",
+            },
+            503,
+          );
+        }
+        const workerId = String(body?.worker_id || "").slice(0, 80);
+        if (workerId !== pinnedId) {
+          return json(
+            { error: "worker_not_authorised", message: "This worker id is not the authorised machine." },
+            403,
+          );
         }
 
         const worker = await findWorker(base44, workerId);

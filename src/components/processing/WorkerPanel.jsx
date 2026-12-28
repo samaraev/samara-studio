@@ -21,7 +21,7 @@ function fmt(value, lang) {
   });
 }
 
-export default function WorkerPanel({ worker, summary, onTogglePause, busy }) {
+export default function WorkerPanel({ worker, summary, setup, onTogglePause, busy }) {
   const { t, lang } = useI18n();
   const online = summary?.online === true;
   const paused = summary?.paused === true;
@@ -121,7 +121,11 @@ export default function WorkerPanel({ worker, summary, onTogglePause, busy }) {
         </div>
       </div>
 
-      {!online ? (
+      {!setup?.token || !setup?.pin ? (
+        <p className="mt-3 rounded border border-amber-400/20 bg-amber-400/[0.06] px-2.5 py-2 text-[11px] leading-relaxed text-amber-100/80">
+          {!setup?.token ? t("processing.setupToken") : t("processing.setupPin")}
+        </p>
+      ) : !online ? (
         <p className="mt-3 rounded border border-amber-400/20 bg-amber-400/[0.06] px-2.5 py-2 text-[11px] leading-relaxed text-amber-100/80">
           {t("processing.offlineNote")}
         </p>

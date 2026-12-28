@@ -34,6 +34,9 @@ Nothing is ever sent to a cloud AI provider.
    setx /M SAMARA_WORKER_TOKEN "the same value as the app's WORKER_TOKEN secret"
    ```
 
+   `config.json`'s `worker_id` must equal the app's `WORKER_ID` secret exactly. The
+   endpoint authorises that one identity and answers 403 to any other.
+
 4. Install the service (run PowerShell as Administrator):
 
    ```powershell

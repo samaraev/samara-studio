@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { secrets } from "base44:runtime";
 import { requireUser } from "@/lib/auth-middleware";
 import { samaraToFreecut, freecutToSamara } from "@/lib/edl/freecut";
 import { ASPECT_PRESETS, createDemoEdl, createEmptyEdl, edlDurationFrames } from "@/lib/edl/samara";
@@ -606,6 +607,10 @@ export const getProcessingOverview = createServerFn({ method: "GET" })
     return {
       worker,
       summary: workerSummary(worker),
+      setup: {
+        token: Boolean(secrets.get("WORKER_TOKEN")),
+        pin: Boolean(secrets.get("WORKER_ID")),
+      },
       queue: jobs.filter((job) => ACTIVE_STATUSES.includes(job.status)),
       recent: jobs.filter((job) => ["completed", "failed", "cancelled"].includes(job.status)).slice(0, 12),
       logs: asItems(logsPage),
