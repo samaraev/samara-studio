@@ -3,6 +3,7 @@ import { z } from "zod";
 import { secrets } from "base44:runtime";
 import { requireUser } from "@/lib/auth-middleware";
 import { samaraToFreecut, freecutToSamara } from "@/lib/edl/freecut";
+import { accountState } from "@/lib/commerce/credits";
 import { ASPECT_PRESETS, createDemoEdl, createEmptyEdl, edlDurationFrames } from "@/lib/edl/samara";
 
 const ACTIVE_STATUSES = ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"];
@@ -56,7 +57,10 @@ export const listWorkspace = createServerFn({ method: "GET" })
       isAdmin,
       projectNames: Object.fromEntries(projects.map((p) => [p.id, p.name])),
       wallet: {
-        balance: account.balance ?? 0,
+        balance: accountState(account).balance,
+        reserved: accountState(account).reserved,
+        available: accountState(account).available,
+        creditsPerVideo: settings.tokens_per_video ?? 1,
         tokensPerVideo: settings.tokens_per_video ?? 1,
         enforce: settings.enforce_token_balance === true,
         currency: settings.currency ?? "EUR",
@@ -89,6 +93,24 @@ export const getProjectWorkspace = createServerFn({ method: "GET" })
       base44.entities.RenderJob.filter({ project_id: project.id }, { sort: "-created_date", limit: 10 }),
     ]);
     const workerRecord = await readWorker(context.getBase44().asServiceRole);
+    // A job that reached a terminal state settles or releases its credit hold the moment the
+    // customer opens the project, so the wallet never drifts from the job. Only terminal jobs are
+    // examined, so a poll never writes anything while a job is still running.
+    const terminalJobs = asItems(jobsPage).filter((job) =>
+      ["completed", "failed", "cancelled"].includes(job.status),
+    );
+    if (terminalJobs.length) {
+      const { reconcileUserJobs } = await import("@/lib/commerce/reconcile.server");
+      const commerceSettings = await (await import("@/lib/commerce/ledger.server")).readSettings(
+        context.getBase44().asServiceRole,
+      );
+      await reconcileUserJobs({
+        service: context.getBase44().asServiceRole,
+        settings: commerceSettings,
+        jobs: terminalJobs,
+        actorEmail: context.user.email,
+      }).catch(() => null);
+    }
     return {
       project,
       media: asItems(mediaPage),
@@ -315,23 +337,26 @@ export const queueRenderJob = createServerFn({ method: "POST" })
       throw new Error("The worker has not cleaned the previous job's temporary files yet. Retry in a moment.");
     }
 
-    // Tokens are charged only when the operator has switched enforcement on, so an existing
-    // workspace keeps working unchanged until balances exist.
+    // Credits are held while a job runs, never spent at submission. The charge happens only when the
+    // worker reports completed processing, so a failed or cancelled job costs nothing.
     const commerce = await import("@/lib/commerce/ledger.server");
+    const { holdCredits: holdCost } = await import("@/lib/commerce/cost-model");
+    const { isChargeable } = await import("@/lib/commerce/billing");
     const service = context.getBase44().asServiceRole;
     const settings = await commerce.readSettings(service);
-    const cost = Math.max(0, Number(settings.tokens_per_video ?? 1));
-    const chargeTokens = settings.enforce_token_balance === true && data.kind === "ai_edit" && cost > 0;
-    if (chargeTokens) {
+    const holdAmount =
+      isChargeable(data.kind) && settings.enforce_token_balance === true
+        ? holdCost({ model: settings.cost_model, flatCredits: settings.tokens_per_video })
+        : 0;
+    if (holdAmount > 0) {
       const account = await commerce.accountFor(service, context.user.id, {
         email: context.user.email,
         currency: settings.currency,
       });
-      if (!commerce.canAfford(account.balance, cost)) {
+      const available = Math.max(0, Number(account.balance ?? 0) - Number(account.reserved ?? 0));
+      if (available < holdAmount) {
         throw new Error(
-          `This video costs ${cost} ${cost === 1 ? "token" : "tokens"} and your balance is ${
-            account.balance ?? 0
-          }. Top up your balance to start the edit.`,
+          `This video costs ${holdAmount} ${holdAmount === 1 ? "credit" : "credits"} and you have ${available} available. Top up your balance to start the edit.`,
         );
       }
     }
@@ -381,25 +406,22 @@ export const queueRenderJob = createServerFn({ method: "POST" })
       },
     });
 
-    if (chargeTokens) {
-      const charge = await commerce.postTransaction({
+    if (holdAmount > 0) {
+      const hold = await commerce.placeHold({
         service,
         userId: context.user.id,
-        kind: "spend",
-        tokens: cost,
-        note: `Video: ${project.name}`,
-        refType: "job",
+        credits: holdAmount,
         refId: job.id,
-        idempotencyKey: `spend:job:${job.id}`,
+        note: `Held for ${project.name}`,
         actorEmail: context.user.email,
       });
-      if (!charge.ok) {
+      if (!hold.ok) {
         await base44.entities.RenderJob.update(job.id, {
           status: "failed",
-          error: "Token charge refused.",
-          message: "The balance changed before the edit started.",
+          error: "Credit hold refused.",
+          message: "Your available credits changed before the edit started.",
         });
-        throw new Error("Your token balance changed. Top up and try again.");
+        throw new Error("Your available credits changed. Top up and try again.");
       }
     }
 
@@ -478,6 +500,17 @@ export const cancelRenderJob = createServerFn({ method: "POST" })
       if (job.project_id !== "diagnostic") {
         await base44.entities.Project.update(job.project_id, { status: "draft" });
       }
+      // A cancelled job is never charged: its hold is released immediately.
+      const { reconcileUserJobs } = await import("@/lib/commerce/reconcile.server");
+      const settings = await (await import("@/lib/commerce/ledger.server")).readSettings(
+        context.getBase44().asServiceRole,
+      );
+      await reconcileUserJobs({
+        service: context.getBase44().asServiceRole,
+        settings,
+        jobs: [{ ...job, status: "cancelled" }],
+        actorEmail: context.user.email,
+      }).catch(() => null);
     }
     return { cancelled: true };
   });

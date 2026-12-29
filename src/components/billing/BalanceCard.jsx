@@ -6,26 +6,30 @@ import { useI18n } from "@/lib/i18n";
 
 const COPY = {
   en: {
-    title: "Token balance",
+    title: "Credits",
+    available: "Available",
+    reserved: "Reserved {count}",
+    lifetime: "Bought {bought} · spent {spent} · refunded {refunded}",
     each: "1 finished video = {cost}",
-    lifetime: "Bought {bought} · used {spent}",
-    topup: "Buy tokens",
+    topup: "Buy credits",
     referral: "Your referral code",
     copied: "Copied",
     copy: "Copy",
   },
   ru: {
-    title: "Баланс токенов",
+    title: "Кредиты",
+    available: "Доступно",
+    reserved: "Зарезервировано {count}",
+    lifetime: "Куплено {bought} · израсходовано {spent} · возвращено {refunded}",
     each: "1 готовое видео = {cost}",
-    lifetime: "Куплено {bought} · израсходовано {spent}",
-    topup: "Купить токены",
+    topup: "Купить кредиты",
     referral: "Ваш реферальный код",
     copied: "Скопировано",
     copy: "Копировать",
   },
 };
 
-export default function BalanceCard({ account, tokensPerVideo = 1 }) {
+export default function BalanceCard({ account, creditsPerVideo = 1 }) {
   const { lang } = useI18n();
   const copy = COPY[lang] ?? COPY.en;
   const [copied, setCopied] = useState(false);
@@ -47,12 +51,17 @@ export default function BalanceCard({ account, tokensPerVideo = 1 }) {
         <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-primary/90">{copy.title}</p>
         <Coins className="h-3.5 w-3.5 text-primary" />
       </div>
-      <p className="mt-1.5 text-[30px] font-semibold leading-none mono-num">{account?.balance ?? 0}</p>
-      <p className="mt-1.5 text-[11px] text-muted-foreground">{copy.each.replace("{cost}", tokensPerVideo)}</p>
+      <p className="mt-1.5 text-[30px] font-semibold leading-none mono-num">{account?.available ?? 0}</p>
+      <p className="mt-1 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{copy.available}</p>
+      <p className="mt-1 text-[10.5px] text-muted-foreground mono-num">
+        {copy.reserved.replace("{count}", account?.reserved ?? 0)}
+      </p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">{copy.each.replace("{cost}", creditsPerVideo)}</p>
       <p className="mt-0.5 text-[10.5px] text-muted-foreground/80 mono-num">
         {copy.lifetime
           .replace("{bought}", account?.lifetime_purchased ?? 0)
-          .replace("{spent}", account?.lifetime_spent ?? 0)}
+          .replace("{spent}", account?.spent ?? 0)
+          .replace("{refunded}", account?.refunded ?? 0)}
       </p>
 
       <Button asChild size="sm" className="mt-3 w-full gap-1.5">

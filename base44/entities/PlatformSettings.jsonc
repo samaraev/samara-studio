@@ -14,6 +14,21 @@
       "type": "boolean",
       "default": false
     },
+    "cost_model": {
+      "type": "object"
+    },
+    "refund_failed_jobs": {
+      "type": "boolean",
+      "default": true
+    },
+    "refund_cancelled_jobs": {
+      "type": "boolean",
+      "default": true
+    },
+    "allow_negative_balance": {
+      "type": "boolean",
+      "default": false
+    },
     "referral_reward_tokens": {
       "type": "number",
       "default": 5

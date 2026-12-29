@@ -11,6 +11,9 @@
         "purchase",
         "spend",
         "refund",
+        "reserve",
+        "release",
+        "adjustment",
         "admin_credit",
         "admin_debit",
         "promo_bonus",
@@ -21,6 +24,9 @@
         "green",
         "yellow",
         "blue",
+        "gray",
+        "gray",
+        "purple",
         "purple",
         "red",
         "pink",
@@ -31,7 +37,17 @@
     "tokens": {
       "type": "number"
     },
+    "reserved_delta": {
+      "type": "number",
+      "default": 0
+    },
     "balance_after": {
+      "type": "number"
+    },
+    "reserved_after": {
+      "type": "number"
+    },
+    "available_after": {
       "type": "number"
     },
     "note": {

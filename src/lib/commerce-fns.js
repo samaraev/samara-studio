@@ -7,7 +7,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
-import { normalizeCode, orderTotals, promoState } from "@/lib/commerce/pricing";
+import { accountState } from "@/lib/commerce/credits";
+import { normalizeCode, orderTotals, planState, promoState } from "@/lib/commerce/pricing";
 
 const store = () => import("@/lib/commerce/ledger.server");
 
@@ -26,35 +27,72 @@ export const getBillingOverview = createServerFn({ method: "GET" })
       currency: settings.currency,
     });
 
-    const [plansPage, orders, transactions, referrals, redemptionsPage] = await Promise.all([
+    const [plansPage, orders, transactions, referrals, redemptionsPage, jobsPage] = await Promise.all([
       service.entities.PricingPlan.filter({ active: true }, { sort: "sort", limit: 20 }),
       ledger.listOrders(service, context.user.id, 12),
-      ledger.listTransactions(service, context.user.id, 25),
+      ledger.listTransactions(service, context.user.id, 30),
       service.entities.Referral.filter({ referrer_id: context.user.id }, { sort: "-created_date", limit: 20 }),
       service.entities.PromoRedemption.filter({ user_id: context.user.id }, { limit: 50 }),
+      service.entities.RenderJob.filter(
+        { created_by_id: context.user.id },
+        { sort: "-created_date", limit: 10 },
+      ),
     ]);
+
+    // Before the wallet is shown, settle or release any hold whose job has finished, failed or been
+    // cancelled. This is the only place a credit charge can happen for a customer.
+    const { reconcileUserJobs } = await import("@/lib/commerce/reconcile.server");
+    await reconcileUserJobs({
+      service,
+      settings,
+      jobs: asItems(jobsPage).filter((job) => ["completed", "failed", "cancelled"].includes(job.status)),
+      actorEmail: context.user.email,
+    }).catch(() => null);
+
+    const fresh = await ledger.accountFor(service, context.user.id, {
+      email: context.user.email,
+      currency: settings.currency,
+    });
+    const state = accountState(fresh);
+    const paidOrders = orders.filter((order) => order.status === "paid").length;
+    const plans = asItems(plansPage)
+      .map((plan) => ({ plan, priced: planState({ plan, hasPaidOrder: paidOrders > 0 }) }))
+      .filter((row) => row.priced.visible)
+      .map((row) => ({
+        ...row.plan,
+        price_effective_cents: row.priced.priceCents,
+        promo_live: row.priced.promoLive,
+        purchasable: row.priced.purchasable,
+        unavailable_reason: row.priced.reason,
+      }));
+    const { paymentsStatus } = await import("@/lib/payments/provider.server");
 
     return {
       account: {
-        balance: account.balance ?? 0,
-        lifetime_purchased: account.lifetime_purchased ?? 0,
-        lifetime_spent: account.lifetime_spent ?? 0,
-        currency: account.currency ?? settings.currency,
-        referralCode: account.referral_code ?? ledger.referralCodeFor(context.user.id),
-        referredBy: account.referred_by_code ?? "",
+        balance: state.balance,
+        reserved: state.reserved,
+        available: state.available,
+        spent: state.spent,
+        refunded: state.refunded,
+        lifetime_purchased: fresh.lifetime_purchased ?? 0,
+        lifetime_spent: state.spent,
+        currency: fresh.currency ?? settings.currency,
+        referralCode: fresh.referral_code ?? ledger.referralCodeFor(context.user.id),
+        referredBy: fresh.referred_by_code ?? "",
       },
       settings: {
         currency: settings.currency,
-        tokensPerVideo: settings.tokens_per_video,
-        enforceTokens: settings.enforce_token_balance === true,
-        referralRewardTokens: settings.referral_reward_tokens,
+        creditsPerVideo: settings.tokens_per_video,
+        enforceCredits: settings.enforce_token_balance === true,
+        referralRewardCredits: settings.referral_reward_tokens,
+        costMode: settings.cost_model?.mode ?? "flat",
       },
-      plans: asItems(plansPage),
+      plans,
       orders,
       transactions,
       referrals: asItems(referrals),
       redemptions: asItems(redemptionsPage),
-      paymentsConfigured: false,
+      payments: paymentsStatus(),
     };
   });
 
@@ -77,8 +115,9 @@ export const validatePromoCode = createServerFn({ method: "POST" })
       service.entities.Order.filter({ user_id: context.user.id, status: "paid" }, { limit: 1 }),
     ]);
 
+    const priced = planState({ plan, hasPaidOrder: asItems(paidOrders).length > 0 });
     const totals = orderTotals({
-      priceCents: plan.price_cents,
+      priceCents: priced.priceCents,
       promo,
       customerRedemptions: asItems(redemptions).filter((row) => row.status !== "rejected").length,
       hasPaidOrder: asItems(paidOrders).length > 0,
@@ -124,11 +163,15 @@ export const createTokenOrder = createServerFn({ method: "POST" })
       service.entities.Order.filter({ user_id: context.user.id, status: "paid" }, { limit: 1 }),
     ]);
 
+    const hasPaidOrder = asItems(paidOrders).length > 0;
+    const priced = planState({ plan, hasPaidOrder });
+    if (!priced.purchasable) return { ok: false, reason: priced.reason };
+
     const totals = orderTotals({
-      priceCents: plan.price_cents,
+      priceCents: priced.priceCents,
       promo,
       customerRedemptions: asItems(redemptions).filter((row) => row.status !== "rejected").length,
-      hasPaidOrder: asItems(paidOrders).length > 0,
+      hasPaidOrder,
     });
 
     if (promo && !totals.promoOk) return { ok: false, reason: totals.promoReason };

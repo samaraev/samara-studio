@@ -78,6 +78,56 @@ export function orderTotals({ priceCents = 0, promo, now, uses, customerRedempti
   };
 }
 
+export const PLAN_VISIBILITY = ["public", "hidden"];
+export const PLAN_ELIGIBILITY = ["all", "new_customers", "existing_customers"];
+
+// A package is only offered when it is active, inside its own availability window, eligible for this
+// customer and not hidden. The effective price is the promotional price while that promotion runs.
+export function planState({ plan, now = Date.now(), hasPaidOrder = false, includeHidden = false } = {}) {
+  if (!plan) {
+    return { visible: false, purchasable: false, reason: "unknown_plan", priceCents: 0, listPriceCents: 0 };
+  }
+
+  const listPriceCents = Math.max(0, Math.round(Number(plan.price_cents ?? 0)));
+  const promoPrice = Math.round(Number(plan.promo_price_cents ?? 0));
+  const promoEnds = plan.promo_ends_at ? new Date(plan.promo_ends_at).getTime() : null;
+  const promoLive =
+    promoPrice > 0 &&
+    promoPrice < listPriceCents &&
+    (promoEnds === null || !Number.isFinite(promoEnds) || now < promoEnds);
+
+  const base = {
+    visible: includeHidden || plan.visibility !== "hidden",
+    priceCents: promoLive ? promoPrice : listPriceCents,
+    listPriceCents,
+    promoLive,
+    promoPriceCents: promoLive ? promoPrice : null,
+    promoEndsAt: promoLive ? plan.promo_ends_at ?? null : null,
+  };
+
+  if (plan.active === false) return { ...base, purchasable: false, reason: "inactive" };
+  if (!base.visible) return { ...base, purchasable: false, reason: "hidden" };
+
+  const from = plan.available_from ? new Date(plan.available_from).getTime() : null;
+  if (from !== null && Number.isFinite(from) && now < from) {
+    return { ...base, purchasable: false, reason: "not_started", startsAt: plan.available_from };
+  }
+
+  const until = plan.available_until ? new Date(plan.available_until).getTime() : null;
+  if (until !== null && Number.isFinite(until) && now >= until) {
+    return { ...base, purchasable: false, reason: "ended", endsAt: plan.available_until };
+  }
+
+  if (plan.eligibility === "new_customers" && hasPaidOrder) {
+    return { ...base, purchasable: false, reason: "new_customers_only" };
+  }
+  if (plan.eligibility === "existing_customers" && !hasPaidOrder) {
+    return { ...base, purchasable: false, reason: "existing_customers_only" };
+  }
+
+  return { ...base, purchasable: true, reason: "ok" };
+}
+
 // What one finished video costs inside a bundle. Used only as a hint next to a plan.
 export function pricePerToken({ priceCents = 0, tokens = 0 } = {}) {
   const count = Number(tokens) || 0;

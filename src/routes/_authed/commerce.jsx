@@ -8,11 +8,14 @@ import SettingsForm from "@/components/admin/SettingsForm";
 import PlanEditor from "@/components/admin/PlanEditor";
 import PromoEditor from "@/components/admin/PromoEditor";
 import OrderTable from "@/components/admin/OrderTable";
+import CreditsSummary from "@/components/admin/CreditsSummary";
+import ReportsPanel from "@/components/admin/ReportsPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   getAdminCommerce,
   grantTokens,
+  reconcileCredits,
   savePlatformSettings,
   savePricingPlan,
   savePromoCode,
@@ -71,8 +74,10 @@ function CommercePage() {
   const savePromo = useServerFn(savePromoCode);
   const credit = useServerFn(grantTokens);
   const settle = useServerFn(settleTestOrder);
+  const reconcile = useServerFn(reconcileCredits);
 
   const [data, setData] = useState(null);
+  const [reconciled, setReconciled] = useState(null);
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState("");
@@ -145,6 +150,20 @@ function CommercePage() {
     }
   };
 
+  const handleReconcile = async () => {
+    setBusy("reconcile");
+    try {
+      const summary = await reconcile();
+      setReconciled(summary);
+      toast.success(copy.saved);
+      reload();
+    } catch (error) {
+      toast.error(error?.message || copy.saved);
+    } finally {
+      setBusy("");
+    }
+  };
+
   const handleCredit = async () => {
     const tokens = Math.round(Number(form.tokens));
     if (!form.userId.trim() || !Number.isFinite(tokens) || !tokens) return;
@@ -192,6 +211,12 @@ function CommercePage() {
           <div className="mt-6 grid gap-5 lg:grid-cols-2">
             <div className="space-y-5">
               <SettingsForm settings={data?.settings} busy={busy === "settings"} onSave={handleSettings} />
+              <CreditsSummary
+                credits={data?.credits}
+                reconciled={reconciled ?? data?.reconciled}
+                busy={busy === "reconcile"}
+                onReconcile={handleReconcile}
+              />
               <PlanEditor plans={data?.plans ?? []} busy={busy === "plan"} onSave={handlePlan} />
               <PromoEditor promos={data?.promos ?? []} busy={busy === "promo"} onSave={handlePromo} />
             </div>
@@ -255,6 +280,12 @@ function CommercePage() {
                 </h2>
                 <OrderTable orders={data?.orders ?? []} busy={busy} onSettle={handleSettle} />
               </section>
+
+              <ReportsPanel
+                promoReport={data?.promoReport ?? []}
+                referralReport={data?.referralReport}
+                currency={data?.currency ?? "EUR"}
+              />
 
               <section className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">
                 <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">

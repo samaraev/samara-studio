@@ -8,11 +8,24 @@ import { useI18n } from "@/lib/i18n";
 const COPY = {
   en: {
     title: "Commercial settings",
-    tokensPerVideo: "Tokens per video",
-    enforce: "Enforce token balance",
-    enforceHint: "Off: edits run without a charge, exactly as today. On: a customer must hold the tokens first.",
-    referralReward: "Referral reward (tokens)",
-    referralQualify: "Referral qualifies from (tokens purchased)",
+    creditsPerVideo: "Credits per video",
+    enforce: "Charge credits",
+    enforceHint:
+      "Off: processing runs without a charge. On: credits are held when a job starts and taken only when it completes.",
+    refundFailed: "Refund a failed job",
+    refundCancelled: "Refund a cancelled job",
+    costMode: "Cost model",
+    flat: "Flat price per video",
+    usage: "From reported usage",
+    usageHint:
+      "Usage pricing needs the engine to report durations and GPU time. Until it does, every figure is labelled an estimate.",
+    flatCredits: "Flat credits",
+    perSource: "Credits per source minute",
+    perGpu: "Credits per GPU minute",
+    perOutput: "Credits per output minute",
+    minimum: "Minimum credits",
+    referralReward: "Referral reward (credits)",
+    referralQualify: "Referral qualifies from (credits purchased)",
     undownloaded: "Undownloaded delivery expiry (days)",
     afterDownload: "After verified download (hours)",
     currency: "Currency",
@@ -21,11 +34,24 @@ const COPY = {
   },
   ru: {
     title: "Коммерческие настройки",
-    tokensPerVideo: "Токенов за видео",
-    enforce: "Списывать токены",
-    enforceHint: "Выкл.: монтаж идёт без списания, как сейчас. Вкл.: у клиента сначала должны быть токены.",
-    referralReward: "Награда за реферала (токены)",
-    referralQualify: "Реферал засчитывается от (куплено токенов)",
+    creditsPerVideo: "Кредитов за видео",
+    enforce: "Списывать кредиты",
+    enforceHint:
+      "Выкл.: обработка идёт без списания. Вкл.: кредиты резервируются при старте задачи и списываются только при завершении.",
+    refundFailed: "Возврат за неудачную задачу",
+    refundCancelled: "Возврат за отменённую задачу",
+    costMode: "Модель стоимости",
+    flat: "Фиксированная цена за видео",
+    usage: "По отчётной нагрузке",
+    usageHint:
+      "Для расчёта по нагрузке движок должен сообщать длительности и время GPU. Пока не сообщает, любая цифра помечается как оценка.",
+    flatCredits: "Фиксированные кредиты",
+    perSource: "Кредитов за минуту исходника",
+    perGpu: "Кредитов за минуту GPU",
+    perOutput: "Кредитов за минуту результата",
+    minimum: "Минимум кредитов",
+    referralReward: "Награда за реферала (кредиты)",
+    referralQualify: "Реферал засчитывается от (куплено кредитов)",
     undownloaded: "Срок невостребованной доставки (дней)",
     afterDownload: "После подтверждённого скачивания (часов)",
     currency: "Валюта",
@@ -35,33 +61,67 @@ const COPY = {
 };
 
 const FIELDS = [
-  ["tokens_per_video", "tokensPerVideo"],
+  ["tokens_per_video", "creditsPerVideo"],
   ["referral_reward_tokens", "referralReward"],
   ["referral_qualifying_tokens", "referralQualify"],
   ["undownloaded_days", "undownloaded"],
   ["after_download_hours", "afterDownload"],
 ];
 
+const COST_FIELDS = [
+  ["flat_credits", "flatCredits"],
+  ["per_source_minute", "perSource"],
+  ["per_gpu_minute", "perGpu"],
+  ["per_output_minute", "perOutput"],
+  ["minimum_credits", "minimum"],
+];
+
 export default function SettingsForm({ settings, busy = false, onSave }) {
   const { lang } = useI18n();
   const copy = COPY[lang] ?? COPY.en;
   const [form, setForm] = useState({});
+  const [cost, setCost] = useState({});
   const [enforce, setEnforce] = useState(false);
+  const [refundFailed, setRefundFailed] = useState(true);
+  const [refundCancelled, setRefundCancelled] = useState(true);
+  const [costMode, setCostMode] = useState("flat");
 
   useEffect(() => {
     if (!settings) return;
     const next = { currency: settings.currency ?? "EUR" };
     for (const [key] of FIELDS) next[key] = String(settings[key] ?? "");
     setForm(next);
+
+    const model = settings.cost_model ?? {};
+    const costNext = {};
+    for (const [key] of COST_FIELDS) costNext[key] = String(model[key] ?? "");
+    setCost(costNext);
+    setCostMode(model.mode === "usage" ? "usage" : "flat");
+
     setEnforce(settings.enforce_token_balance === true);
+    setRefundFailed(settings.refund_failed_jobs !== false);
+    setRefundCancelled(settings.refund_cancelled_jobs !== false);
   }, [settings]);
 
   const submit = () => {
-    const payload = { enforce_token_balance: enforce, currency: form.currency || "EUR" };
+    const payload = {
+      enforce_token_balance: enforce,
+      refund_failed_jobs: refundFailed,
+      refund_cancelled_jobs: refundCancelled,
+      currency: form.currency || "EUR",
+    };
     for (const [key] of FIELDS) {
       const parsed = Number(form[key]);
       if (Number.isFinite(parsed)) payload[key] = Math.round(parsed);
     }
+
+    const costModel = { ...(settings?.cost_model ?? {}), mode: costMode };
+    for (const [key] of COST_FIELDS) {
+      const parsed = Number(cost[key]);
+      if (Number.isFinite(parsed)) costModel[key] = parsed;
+    }
+    payload.cost_model = costModel;
+
     onSave(payload);
   };
 
@@ -109,6 +169,48 @@ export default function SettingsForm({ settings, busy = false, onSave }) {
           <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted-foreground">{copy.enforceHint}</p>
         </div>
         <Switch checked={enforce} onCheckedChange={setEnforce} />
+      </div>
+
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <div className="flex items-center justify-between gap-3 rounded border hairline bg-white/[0.02] px-3 py-1.5">
+          <p className="text-[11.5px]">{copy.refundFailed}</p>
+          <Switch checked={refundFailed} onCheckedChange={setRefundFailed} />
+        </div>
+        <div className="flex items-center justify-between gap-3 rounded border hairline bg-white/[0.02] px-3 py-1.5">
+          <p className="text-[11.5px]">{copy.refundCancelled}</p>
+          <Switch checked={refundCancelled} onCheckedChange={setRefundCancelled} />
+        </div>
+      </div>
+
+      <div className="mt-4 border-t hairline pt-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">{copy.costMode}</p>
+          <select
+            value={costMode}
+            onChange={(event) => setCostMode(event.target.value)}
+            className="h-7 rounded-md border border-input bg-white/[0.03] px-2 text-[11.5px]"
+          >
+            <option value="flat">{copy.flat}</option>
+            <option value="usage">{copy.usage}</option>
+          </select>
+        </div>
+
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {COST_FIELDS.map(([key, labelKey]) => (
+            <div key={key}>
+              <label htmlFor={key} className="mb-1 block text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                {copy[labelKey]}
+              </label>
+              <Input
+                id={key}
+                value={cost[key] ?? ""}
+                onChange={(event) => setCost((current) => ({ ...current, [key]: event.target.value }))}
+                className="h-8 bg-white/[0.03] text-[12px] mono-num"
+              />
+            </div>
+          ))}
+        </div>
+        <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground/80">{copy.usageHint}</p>
       </div>
 
       <Button size="sm" className="mt-3 gap-1.5" onClick={submit} disabled={busy}>

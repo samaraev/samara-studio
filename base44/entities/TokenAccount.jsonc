@@ -12,11 +12,19 @@
       "type": "number",
       "default": 0
     },
+    "reserved": {
+      "type": "number",
+      "default": 0
+    },
     "lifetime_purchased": {
       "type": "number",
       "default": 0
     },
     "lifetime_spent": {
+      "type": "number",
+      "default": 0
+    },
+    "lifetime_refunded": {
       "type": "number",
       "default": 0
     },

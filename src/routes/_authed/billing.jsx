@@ -19,15 +19,16 @@ import {
 import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/billing")({
-  head: () => ({ meta: [{ title: "Tokens — Samara Studio" }] }),
+  head: () => ({ meta: [{ title: "Credits — Samara Studio" }] }),
   component: BillingPage,
 });
 
 const COPY = {
   en: {
-    title: "Tokens",
-    subtitle: "One token pays for one finished vertical video. Bundles and prices are set by the studio.",
-    plans: "Bundles",
+    title: "Credits",
+    subtitle:
+      "Credits pay for AI processing only. Editing the timeline, reviewing a preview and downloading a finished video never cost anything.",
+    plans: "Packages",
     promo: "Promo code",
     promoHint: "Applied to your next purchase.",
     promoPlaceholder: "LAUNCH20",
@@ -35,14 +36,25 @@ const COPY = {
     referralHint: "Enter a friend's code before your first purchase.",
     apply: "Apply",
     history: "Orders",
-    ledger: "Token activity",
+    ledger: "Credit activity",
+    freeOps:
+      "Free: creating a project, uploading footage, editing the timeline, reviewing a preview, restoring a version and downloading a finished video.",
+    billingEvent:
+      "A credit is taken only when a video finishes processing. If processing fails or you cancel, the hold is released and nothing is charged.",
+    paymentsOff:
+      "Payments are not connected yet. An order is saved and settled manually by the studio, so no card is charged.",
     orderSaved: "Order saved. Payments are not connected yet.",
     referralSaved: "Referral code saved. The reward arrives after your first paid order.",
     cancelled: "Order cancelled.",
     reasons: {
-      unknown_plan: "That bundle is no longer available.",
+      unknown_plan: "That package is no longer available.",
       unknown_code: "That code does not exist.",
-      inactive: "That code is not active.",
+      inactive: "That package is not on sale.",
+      not_started: "That package is not open yet.",
+      ended: "That offer has ended.",
+      hidden: "That package is not available.",
+      new_customers_only: "That package is for a first purchase only.",
+      existing_customers_only: "That package is for returning customers.",
       expired: "That code has expired.",
       used_up: "That code has been used up.",
       already_used: "You have already used that code.",
@@ -53,9 +65,10 @@ const COPY = {
     },
   },
   ru: {
-    title: "Токены",
-    subtitle: "Один токен оплачивает одно готовое вертикальное видео. Наборы и цены задаёт студия.",
-    plans: "Наборы",
+    title: "Кредиты",
+    subtitle:
+      "Кредиты оплачивают только работу ИИ. Правка таймлайна, просмотр превью и скачивание готового видео бесплатны.",
+    plans: "Пакеты",
     promo: "Промокод",
     promoHint: "Применится к следующей покупке.",
     promoPlaceholder: "LAUNCH20",
@@ -63,14 +76,25 @@ const COPY = {
     referralHint: "Введите код друга до первой покупки.",
     apply: "Применить",
     history: "Заказы",
-    ledger: "Движение токенов",
+    ledger: "Движение кредитов",
+    freeOps:
+      "Бесплатно: создание проекта, загрузка видео, правка таймлайна, просмотр превью, восстановление версии и скачивание готового видео.",
+    billingEvent:
+      "Кредит списывается только когда видео обработано. Если обработка не удалась или вы отменили задачу, резерв снимается и ничего не списывается.",
+    paymentsOff:
+      "Платежи пока не подключены. Заказ сохраняется, студия проводит его вручную, карта не списывается.",
     orderSaved: "Заказ сохранён. Платежи ещё не подключены.",
     referralSaved: "Реферальный код сохранён. Награда придёт после первой оплаты.",
     cancelled: "Заказ отменён.",
     reasons: {
-      unknown_plan: "Этот набор больше недоступен.",
+      unknown_plan: "Этот пакет больше недоступен.",
       unknown_code: "Такого кода нет.",
-      inactive: "Код неактивен.",
+      inactive: "Пакет не продаётся.",
+      not_started: "Пакет ещё не открыт.",
+      ended: "Предложение завершено.",
+      hidden: "Пакет недоступен.",
+      new_customers_only: "Пакет только для первой покупки.",
+      existing_customers_only: "Пакет для постоянных клиентов.",
       expired: "Срок действия кода истёк.",
       used_up: "Код исчерпан.",
       already_used: "Вы уже использовали этот код.",
@@ -196,6 +220,12 @@ function BillingPage() {
                 </div>
               </section>
 
+              <section className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-3">
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{copy.freeOps}</p>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground/80">{copy.billingEvent}</p>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground/80">{copy.paymentsOff}</p>
+              </section>
+
               <section>
                 <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                   {copy.history}
@@ -214,7 +244,7 @@ function BillingPage() {
             <aside className="space-y-4">
               <BalanceCard
                 account={data?.account}
-                tokensPerVideo={data?.settings?.tokensPerVideo ?? 1}
+                creditsPerVideo={data?.settings?.creditsPerVideo ?? 1}
               />
 
               <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">

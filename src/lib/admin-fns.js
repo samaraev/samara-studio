@@ -5,8 +5,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
+import { accountState } from "@/lib/commerce/credits";
 import { summarizeLedger } from "@/lib/commerce/ledger";
-import { normalizeCode } from "@/lib/commerce/pricing";
+import { normalizeCode, planState } from "@/lib/commerce/pricing";
 
 const store = () => import("@/lib/commerce/ledger.server");
 
@@ -25,22 +26,106 @@ export const getAdminCommerce = createServerFn({ method: "GET" })
     const service = context.getBase44().asServiceRole;
     const ledger = await store();
 
-    const [settings, plans, promos, orders, accounts, auditPage] = await Promise.all([
-      ledger.readSettings(service),
-      service.entities.PricingPlan.list({ sort: "sort", limit: 50 }),
-      service.entities.PromoCode.list({ sort: "-created_date", limit: 50 }),
-      service.entities.Order.list({ sort: "-created_date", limit: 40 }),
-      service.entities.TokenAccount.list({ sort: "-created_date", limit: 100 }),
-      service.entities.AuditLog.list({ sort: "-created_date", limit: 30 }),
-    ]);
+    const [settings, plans, promos, orders, accounts, auditPage, redemptionsPage, referralsPage, jobsPage] =
+      await Promise.all([
+        ledger.readSettings(service),
+        service.entities.PricingPlan.list({ sort: "sort", limit: 50 }),
+        service.entities.PromoCode.list({ sort: "-created_date", limit: 50 }),
+        service.entities.Order.list({ sort: "-created_date", limit: 40 }),
+        service.entities.TokenAccount.list({ sort: "-created_date", limit: 200 }),
+        service.entities.AuditLog.list({ sort: "-created_date", limit: 30 }),
+        service.entities.PromoRedemption.list({ sort: "-created_date", limit: 500 }),
+        service.entities.Referral.list({ sort: "-created_date", limit: 500 }),
+        service.entities.RenderJob.list({ sort: "-created_date", limit: 60 }),
+      ]);
+
+    // Holds for jobs that finished, failed or were cancelled since the operator last looked.
+    const { reconcileUserJobs } = await import("@/lib/commerce/reconcile.server");
+    const reconciled = await reconcileUserJobs({
+      service,
+      settings,
+      jobs: asItems(jobsPage).filter((job) => ["completed", "failed", "cancelled"].includes(job.status)),
+      actorEmail: context.user.email,
+    }).catch(() => null);
+
+    const accountsList = asItems(accounts);
+    const credits = accountsList.reduce(
+      (totals, row) => {
+        const state = accountState(row);
+        return {
+          balance: totals.balance + state.balance,
+          reserved: totals.reserved + state.reserved,
+          available: totals.available + state.available,
+          spent: totals.spent + state.spent,
+          refunded: totals.refunded + state.refunded,
+        };
+      },
+      { balance: 0, reserved: 0, available: 0, spent: 0, refunded: 0 },
+    );
+
+    const redemptions = asItems(redemptionsPage);
+    const promoReport = asItems(promos).map((promo) => {
+      const rows = redemptions.filter((row) => row.code_id === promo.id || row.code === promo.code);
+      const maxUses = Number(promo.max_uses ?? 0);
+      const uses = Number(promo.uses ?? 0);
+      return {
+        id: promo.id,
+        code: promo.code,
+        kind: promo.kind,
+        value: promo.value,
+        active: promo.active !== false,
+        uses,
+        max_uses: maxUses,
+        remaining: maxUses > 0 ? Math.max(0, maxUses - uses) : null,
+        applied: rows.filter((row) => row.status === "applied").length,
+        used: rows.filter((row) => row.status === "used").length,
+        rejected: rows.filter((row) => row.status === "rejected").length,
+        discount_cents: rows
+          .filter((row) => row.status !== "rejected")
+          .reduce((sum, row) => sum + Number(row.discount_cents ?? 0), 0),
+        credits_granted: rows
+          .filter((row) => row.status !== "rejected")
+          .reduce((sum, row) => sum + Number(row.tokens_granted ?? 0), 0),
+      };
+    });
+
+    const referrals = asItems(referralsPage);
+    const referralReport = {
+      total: referrals.length,
+      pending: referrals.filter((row) => row.status === "pending").length,
+      qualified: referrals.filter((row) => row.status === "qualified").length,
+      rewarded: referrals.filter((row) => row.status === "rewarded").length,
+      rejected: referrals.filter((row) => row.status === "rejected").length,
+      credits_rewarded: referrals
+        .filter((row) => row.status === "rewarded")
+        .reduce((sum, row) => sum + Number(row.reward_tokens ?? 0), 0),
+      rows: referrals.slice(0, 25).map((row) => ({
+        id: row.id,
+        code: row.code,
+        invited_email: row.invited_email,
+        status: row.status,
+        reward_tokens: row.reward_tokens,
+        qualified_at: row.qualified_at,
+      })),
+    };
+
+    const { paymentsStatus } = await import("@/lib/payments/provider.server");
 
     return {
       settings,
-      plans: asItems(plans),
+      plans: asItems(plans).map((plan) => ({
+        ...plan,
+        availability: planState({ plan, includeHidden: true }),
+      })),
       promos: asItems(promos),
       orders: asItems(orders),
-      accounts: asItems(accounts),
+      accounts: accountsList,
       audit: asItems(auditPage),
+      credits,
+      promoReport,
+      referralReport,
+      payments: paymentsStatus(),
+      reconciled,
       currency: settings.currency,
     };
   });
@@ -52,6 +137,24 @@ export const savePlatformSettings = createServerFn({ method: "POST" })
       currency: z.string().min(3).max(3).optional(),
       tokens_per_video: z.number().int().min(0).max(10000).optional(),
       enforce_token_balance: z.boolean().optional(),
+      refund_failed_jobs: z.boolean().optional(),
+      refund_cancelled_jobs: z.boolean().optional(),
+      allow_negative_balance: z.boolean().optional(),
+      cost_model: z
+        .object({
+          mode: z.enum(["flat", "usage"]).optional(),
+          flat_credits: z.number().int().min(0).max(1000).optional(),
+          per_source_minute: z.number().min(0).max(1000).optional(),
+          per_analysis_minute: z.number().min(0).max(1000).optional(),
+          per_gpu_minute: z.number().min(0).max(1000).optional(),
+          per_render_minute: z.number().min(0).max(1000).optional(),
+          per_output_minute: z.number().min(0).max(1000).optional(),
+          per_model_call: z.number().min(0).max(1000).optional(),
+          minimum_credits: z.number().int().min(0).max(1000).optional(),
+          rounding: z.enum(["ceil", "round"]).optional(),
+        })
+        .partial()
+        .optional(),
       referral_reward_tokens: z.number().int().min(0).max(10000).optional(),
       referral_qualifying_tokens: z.number().int().min(0).max(10000).optional(),
       new_customer_bonus_tokens: z.number().int().min(0).max(10000).optional(),
@@ -88,6 +191,13 @@ export const savePricingPlan = createServerFn({ method: "POST" })
       description_ru: z.string().max(240).optional(),
       tokens: z.number().int().min(1).max(100000),
       price_cents: z.number().int().min(0).max(10000000),
+      promo_price_cents: z.number().int().min(0).max(10000000).optional(),
+      promo_ends_at: z.string().max(40).optional(),
+      available_from: z.string().max(40).optional(),
+      available_until: z.string().max(40).optional(),
+      visibility: z.enum(["public", "hidden"]).optional(),
+      eligibility: z.enum(["all", "new_customers", "existing_customers"]).optional(),
+      credit_valid_days: z.number().int().min(0).max(3650).optional(),
       currency: z.string().min(3).max(3).optional(),
       active: z.boolean().optional(),
       sort: z.number().int().min(0).max(1000).optional(),
@@ -106,9 +216,17 @@ export const savePricingPlan = createServerFn({ method: "POST" })
       await service.entities.PricingPlan.filter({ code }, { limit: 1 }),
     )[0];
 
+    const { promo_ends_at, available_from, available_until, ...rest } = data;
+    const payload = {
+      ...rest,
+      code,
+      ...(promo_ends_at ? { promo_ends_at } : {}),
+      ...(available_from ? { available_from } : {}),
+      ...(available_until ? { available_until } : {}),
+    };
     const saved = existing
-      ? await service.entities.PricingPlan.update(existing.id, { ...data, code })
-      : await service.entities.PricingPlan.create({ ...data, code });
+      ? await service.entities.PricingPlan.update(existing.id, payload)
+      : await service.entities.PricingPlan.create(payload);
 
     await ledger.audit(service, {
       actor_id: context.user.id,
@@ -116,7 +234,8 @@ export const savePricingPlan = createServerFn({ method: "POST" })
       action: existing ? "plan.updated" : "plan.created",
       target_type: "PricingPlan",
       target_id: saved.id,
-      summary: `${code}: ${saved.tokens} tokens for ${saved.price_cents} cents`,
+      summary: `${code}: ${saved.tokens} credits for ${saved.price_cents} cents`,
+      details: { promo_price_cents: saved.promo_price_cents ?? 0, visibility: saved.visibility ?? "public" },
     });
     return saved;
   });
@@ -173,19 +292,19 @@ export const grantTokens = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     adminOnly(context.user);
-    if (!data.tokens) throw new Error("A token amount is required.");
+    if (!data.tokens) throw new Error("A credit amount is required.");
     const service = context.getBase44().asServiceRole;
     const ledger = await store();
+    const settings = await ledger.readSettings(service);
 
-    const result = await ledger.postTransaction({
+    const result = await ledger.adjustCredits({
       service,
       userId: data.userId,
-      kind: data.tokens > 0 ? "admin_credit" : "admin_debit",
-      tokens: Math.abs(data.tokens),
+      credits: data.tokens,
+      allowNegative: settings.allow_negative_balance === true,
       note: data.note || (data.tokens > 0 ? "Operator credit" : "Operator debit"),
       refType: "admin",
-      refId: context.user.id,
-      idempotencyKey: data.idempotencyKey,
+      refId: data.idempotencyKey || String(Date.now()),
       actorEmail: context.user.email ?? "",
     });
 
@@ -241,12 +360,27 @@ export const settleTestOrder = createServerFn({ method: "POST" })
     const redemptions = asItems(
       await service.entities.PromoRedemption.filter({ order_id: order.id }, { limit: 5 }),
     );
+    // Usage limits are checked again at settlement, because a code can be exhausted between the order
+    // being created and the payment arriving. A code at its limit is refused, never exceeded.
     for (const redemption of redemptions) {
-      await service.entities.PromoRedemption.update(redemption.id, { status: "used" });
-      const promo = await service.entities.PromoCode.get(redemption.code_id).catch(() => null);
-      if (promo) {
-        await service.entities.PromoCode.update(promo.id, { uses: Number(promo.uses ?? 0) + 1 });
+      const promo = redemption.code_id
+        ? await service.entities.PromoCode.get(redemption.code_id).catch(() => null)
+        : null;
+      if (!promo) {
+        await service.entities.PromoRedemption.update(redemption.id, { status: "used" });
+        continue;
       }
+      const maxUses = Number(promo.max_uses ?? 0);
+      const uses = Number(promo.uses ?? 0);
+      if (maxUses > 0 && uses >= maxUses) {
+        await service.entities.PromoRedemption.update(redemption.id, {
+          status: "rejected",
+          note: "Code reached its usage limit before this order settled.",
+        });
+        continue;
+      }
+      await service.entities.PromoRedemption.update(redemption.id, { status: "used" });
+      await service.entities.PromoCode.update(promo.id, { uses: uses + 1 });
     }
 
     // A referral is rewarded only once, only for a qualifying purchase, and only to the referrer.
@@ -383,4 +517,82 @@ export const listAuditLog = createServerFn({ method: "GET" })
     const service = context.getBase44().asServiceRole;
     const page = await service.entities.AuditLog.list({ sort: "-created_date", limit: 100 });
     return asItems(page);
+  });
+
+// Reconcile every recent job: settle what completed, release what failed or was cancelled. Safe to
+// press repeatedly, because each movement is idempotent on the job's own ledger key.
+export const reconcileCredits = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
+    adminOnly(context.user);
+    const service = context.getBase44().asServiceRole;
+    const ledger = await store();
+    const settings = await ledger.readSettings(service);
+    const page = await service.entities.RenderJob.list({ sort: "-created_date", limit: 100 });
+    const { reconcileJobs } = await import("@/lib/commerce/reconcile.server");
+    const summary = await reconcileJobs({
+      service,
+      settings,
+      jobs: asItems(page),
+      actorEmail: context.user.email,
+    });
+
+    await ledger.audit(service, {
+      actor_id: context.user.id,
+      actor_email: context.user.email ?? "",
+      action: "credits.reconciled",
+      target_type: "RenderJob",
+      target_id: "",
+      summary: `checked ${summary.checked}, settled ${summary.settled}, released ${summary.released}, refunded ${summary.refunded}, refused ${summary.refused}`,
+      details: { actions: summary.actions.slice(0, 40) },
+    });
+
+    return summary;
+  });
+
+// An explicit operator refund for a job that was charged. One refund per job: the ledger key is
+// derived from the job id, so pressing it twice returns the first refund instead of paying twice.
+export const refundJobCredits = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ jobId: z.string().min(1), note: z.string().max(240).optional() }))
+  .handler(async ({ data, context }) => {
+    adminOnly(context.user);
+    const service = context.getBase44().asServiceRole;
+    const ledger = await store();
+    const job = await service.entities.RenderJob.get(data.jobId);
+    const userId = job.created_by_id;
+    if (!userId) return { ok: false, reason: "no_owner" };
+
+    const { jobLedger } = await import("@/lib/commerce/reconcile.server");
+    const rows = await jobLedger(service, userId, job.id);
+    const charged = rows
+      .filter((row) => row.kind === "spend")
+      .reduce((sum, row) => sum + Math.abs(Number(row.tokens ?? 0)), 0);
+    const refunded = rows
+      .filter((row) => row.kind === "refund")
+      .reduce((sum, row) => sum + Math.abs(Number(row.tokens ?? 0)), 0);
+    if (!charged) return { ok: false, reason: "nothing_charged" };
+    if (refunded >= charged) return { ok: false, reason: "already_refunded" };
+
+    const result = await ledger.refundCredits({
+      service,
+      userId,
+      credits: charged - refunded,
+      refId: job.id,
+      note: data.note || `Refund for job ${job.id.slice(0, 8)}`,
+      actorEmail: context.user.email ?? "",
+    });
+
+    await ledger.audit(service, {
+      actor_id: context.user.id,
+      actor_email: context.user.email ?? "",
+      action: "credits.refunded",
+      target_type: "RenderJob",
+      target_id: job.id,
+      summary: `${charged - refunded} credits refunded`,
+      result: result.ok ? "ok" : "refused",
+      details: { reason: result.reason ?? "" },
+    });
+
+    return result;
   });

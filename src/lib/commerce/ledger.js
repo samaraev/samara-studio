@@ -12,7 +12,13 @@ export const CREDIT_KINDS = [
 
 export const DEBIT_KINDS = ["spend", "admin_debit"];
 
+// A hold changes only the reserved amount, never the balance, so it is deliberately kept out of the
+// balance arithmetic below. Adjustment is signed and handled by planAdjustment in credits.js.
+export const HOLD_KINDS = ["reserve", "release"];
+
 export const TRANSACTION_KINDS = [...CREDIT_KINDS, ...DEBIT_KINDS];
+
+export const ALL_KINDS = [...TRANSACTION_KINDS, ...HOLD_KINDS, "adjustment"];
 
 export function isCredit(kind) {
   return CREDIT_KINDS.includes(kind);

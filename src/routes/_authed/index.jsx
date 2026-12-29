@@ -151,20 +151,25 @@ function DashboardPage() {
             <div className="rounded-lg border border-primary/25 bg-primary/[0.06] p-4">
               <div className="flex items-center justify-between">
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-primary/90">
-                  {lang === "ru" ? "Токены" : "Tokens"}
+                  {lang === "ru" ? "Кредиты" : "Credits"}
                 </p>
                 <Coins className="h-3.5 w-3.5 text-primary" />
               </div>
               <p className="mt-1.5 text-[26px] font-semibold leading-none mono-num">
-                {data?.wallet?.balance ?? 0}
+                {data?.wallet?.available ?? 0}
               </p>
-              <p className="mt-1 text-[10.5px] text-muted-foreground">
+              <p className="mt-1 text-[10.5px] text-muted-foreground mono-num">
                 {lang === "ru"
-                  ? `1 видео = ${data?.wallet?.tokensPerVideo ?? 1} токен`
-                  : `1 video = ${data?.wallet?.tokensPerVideo ?? 1} token`}
+                  ? `Доступно · ${data?.wallet?.reserved ?? 0} зарезервировано`
+                  : `Available · ${data?.wallet?.reserved ?? 0} reserved`}
+              </p>
+              <p className="mt-0.5 text-[10.5px] text-muted-foreground">
+                {lang === "ru"
+                  ? `1 видео = ${data?.wallet?.creditsPerVideo ?? 1} кредит`
+                  : `1 video = ${data?.wallet?.creditsPerVideo ?? 1} credit`}
               </p>
               <Button asChild size="sm" variant="outline" className="mt-3 w-full gap-1.5">
-                <Link to="/billing">{lang === "ru" ? "Пополнить" : "Buy tokens"}</Link>
+                <Link to="/billing">{lang === "ru" ? "Купить кредиты" : "Buy credits"}</Link>
               </Button>
             </div>
 

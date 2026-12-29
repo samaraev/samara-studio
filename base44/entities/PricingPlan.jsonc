@@ -23,6 +23,50 @@
     "price_cents": {
       "type": "number"
     },
+    "promo_price_cents": {
+      "type": "number"
+    },
+    "promo_ends_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "available_from": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "available_until": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "visibility": {
+      "type": "string",
+      "enum": [
+        "public",
+        "hidden"
+      ],
+      "enumColors": [
+        "green",
+        "gray"
+      ],
+      "default": "public"
+    },
+    "eligibility": {
+      "type": "string",
+      "enum": [
+        "all",
+        "new_customers",
+        "existing_customers"
+      ],
+      "enumColors": [
+        "blue",
+        "green",
+        "purple"
+      ],
+      "default": "all"
+    },
+    "credit_valid_days": {
+      "type": "number"
+    },
     "currency": {
       "type": "string",
       "default": "EUR"
