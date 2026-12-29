@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
+import { requireOperatorRoute } from "@/lib/adminGuard";
 import { Loader2, ShieldAlert } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
 import InsightGrid from "@/components/admin/InsightGrid";
@@ -8,6 +9,7 @@ import { getInsights } from "@/lib/admin-fns";
 import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/insights")({
+  beforeLoad: requireOperatorRoute,
   head: () => ({ meta: [{ title: "Business — Samara Studio" }] }),
   component: InsightsPage,
 });

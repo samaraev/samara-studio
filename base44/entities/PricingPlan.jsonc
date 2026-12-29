@@ -23,7 +23,19 @@
     "price_cents": {
       "type": "number"
     },
+    "price_cents_rub": {
+      "type": "number"
+    },
+    "price_cents_usd": {
+      "type": "number"
+    },
     "promo_price_cents": {
+      "type": "number"
+    },
+    "promo_price_cents_rub": {
+      "type": "number"
+    },
+    "promo_price_cents_usd": {
       "type": "number"
     },
     "promo_ends_at": {
@@ -69,7 +81,14 @@
     },
     "currency": {
       "type": "string",
-      "default": "EUR"
+      "default": "USD"
+    },
+    "trial": {
+      "type": "boolean",
+      "default": false
+    },
+    "price_version": {
+      "type": "string"
     },
     "active": {
       "type": "boolean",
@@ -92,8 +111,7 @@
   },
   "required": [
     "code",
-    "tokens",
-    "price_cents"
+    "tokens"
   ],
   "rls": {
     "read": {

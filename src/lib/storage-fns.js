@@ -5,6 +5,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
+import { requireOperator } from "@/lib/admin-middleware";
 
 const service = () => import("@/lib/storage/service.server");
 
@@ -132,7 +133,7 @@ export const recordDeliveryDownload = createServerFn({ method: "POST" })
   });
 
 export const getStorageOverview = createServerFn({ method: "GET" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const svc = await service();
@@ -140,7 +141,7 @@ export const getStorageOverview = createServerFn({ method: "GET" })
   });
 
 export const saveStorageSettings = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .validator(
     z.object({
       max_file_bytes: z.number().int().positive().optional(),
@@ -164,7 +165,7 @@ export const saveStorageSettings = createServerFn({ method: "POST" })
   });
 
 export const testStorageConnection = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const svc = await service();
@@ -172,7 +173,7 @@ export const testStorageConnection = createServerFn({ method: "POST" })
   });
 
 export const sweepUploadSessions = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const svc = await service();

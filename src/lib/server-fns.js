@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { secrets } from "base44:runtime";
 import { requireUser } from "@/lib/auth-middleware";
+import { requireOperator } from "@/lib/admin-middleware";
 import { samaraToFreecut, freecutToSamara } from "@/lib/edl/freecut";
 import { accountState } from "@/lib/commerce/credits";
 import { ASPECT_PRESETS, createDemoEdl, createEmptyEdl, edlDurationFrames } from "@/lib/edl/samara";
@@ -437,7 +438,7 @@ export const queueRenderJob = createServerFn({ method: "POST" })
 // A diagnostic job is the only way to prove the local Whisper path works without touching a
 // customer project: one short audio file in, one transcript out, nothing else.
 export const queueDiagnosticJob = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .validator(
     z.object({
       name: z.string().min(1).max(240),
@@ -560,7 +561,7 @@ export const getJobs = createServerFn({ method: "GET" })
 // The test worker. It is an explicitly labelled simulator that exercises the real
 // job contract and the real conversion layer. It never claims to render with FFmpeg.
 export const runTestWorkerStep = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .validator(z.object({ jobId: z.string().optional() }))
   .handler(async ({ data, context }) => {
     if (context.user.role !== "admin") {
@@ -758,7 +759,7 @@ function workerSummary(worker) {
 }
 
 export const getProcessingOverview = createServerFn({ method: "GET" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .handler(async ({ context }) => {
     if (context.user.role !== "admin") {
       throw new Error("Only the workspace operator can open the processing dashboard.");
@@ -798,7 +799,8 @@ export const getProcessingOverview = createServerFn({ method: "GET" })
     };
   });
 
-export const setWorkerPaused = createServerFn({ method: "POST" })  .middleware([requireUser])
+export const setWorkerPaused = createServerFn({ method: "POST" })
+  .middleware([requireUser, requireOperator])
   .validator(z.object({ paused: z.boolean() }))
   .handler(async ({ data, context }) => {
     if (context.user.role !== "admin") {
@@ -815,7 +817,7 @@ export const setWorkerPaused = createServerFn({ method: "POST" })  .middleware([
   });
 
 export const retryJob = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .validator(z.object({ jobId: z.string().min(1) }))
   .handler(async ({ data, context }) => {
     if (context.user.role !== "admin") {
@@ -841,7 +843,7 @@ export const retryJob = createServerFn({ method: "POST" })
   });
 
 export const saveWorkerConfig = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .validator(
     z.object({
       modelEndpoint: z.string().max(240).optional(),

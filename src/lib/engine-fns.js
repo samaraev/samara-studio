@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { secrets } from "base44:runtime";
 import { requireUser } from "@/lib/auth-middleware";
+import { requireOperator as operatorGate } from "@/lib/admin-middleware";
 import { CONTRACT_NAME, CONTRACT_VERSION } from "@/lib/engine/telemetry-contract";
 import { attemptBillingView } from "@/lib/engine/attempts";
 import { readCostModel } from "@/lib/commerce/cost-model";
@@ -21,7 +22,7 @@ async function requireOperator(context) {
 }
 
 export const getEngineOverview = createServerFn({ method: "GET" })
-  .middleware([requireUser])
+  .middleware([requireUser, operatorGate])
   .handler(async ({ context }) => {
     await requireOperator(context);
     const service = context.getBase44().asServiceRole;
@@ -104,7 +105,7 @@ export const getEngineOverview = createServerFn({ method: "GET" })
 
 // The full stored telemetry for one attempt, loaded only when the operator opens it.
 export const getAttemptDetail = createServerFn({ method: "GET" })
-  .middleware([requireUser])
+  .middleware([requireUser, operatorGate])
   .validator(z.object({ attemptId: z.string().min(1) }))
   .handler(async ({ data, context }) => {
     await requireOperator(context);

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
+import { isOperator } from "@/lib/admin";
 import { cn } from "@/lib/utils";
 
 export default function AppShell({ children, active }) {
@@ -25,13 +26,15 @@ export default function AppShell({ children, active }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
+  // Administrative destinations are hidden from customers. Hiding is not the control: the admin
+  // routes refuse a non-operator in beforeLoad and every admin server function refuses again.
   const nav = [
     { key: "nav.create", to: "/create", icon: Sparkles, primary: true },
     { key: "nav.videos", to: "/", icon: Clapperboard },
     { key: "nav.preferences", to: "/preferences", icon: SlidersHorizontal },
     { key: "nav.jobs", to: "/jobs", icon: ListChecks },
     { key: "nav.billing", to: "/billing", icon: Coins },
-    ...(user?.role === "admin"
+    ...(isOperator(user)
       ? [
           { key: "nav.processing", to: "/processing", icon: Server },
           { key: "nav.engine", to: "/engine", icon: Cpu },
@@ -41,16 +44,18 @@ export default function AppShell({ children, active }) {
           { key: "nav.retention", to: "/retention", icon: Archive },
           { key: "nav.insights", to: "/insights", icon: BarChart3 },
           { key: "nav.audit", to: "/audit", icon: ClipboardCheck },
+          { key: "nav.report", to: "/report", icon: FileText },
         ]
       : []),
-    { key: "nav.report", to: "/report", icon: FileText },
   ];
 
   return (
     <div className="min-h-screen surface-0 text-foreground">
-      <header className="sticky top-0 z-30 border-b hairline bg-[hsl(var(--surface-0))]/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-2 px-4 sm:gap-5 sm:px-5">
-          <Link to="/" className="group flex items-baseline gap-2">
+      {/* No fixed height and no nowrap: the bar grows and wraps instead of clipping its own items.
+          Sticky keeps it above the page, and the z-index sits above every page surface. */}
+      <header className="sticky top-0 z-40 border-b hairline bg-[hsl(var(--surface-0))]/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:gap-x-5 sm:px-5">
+          <Link to="/" className="group order-1 flex shrink-0 items-baseline gap-2 sm:order-none">
             <span className="text-[15px] font-semibold tracking-[0.22em] text-foreground">
               SAMARA
             </span>
@@ -59,7 +64,7 @@ export default function AppShell({ children, active }) {
             </span>
           </Link>
 
-          <nav className="flex min-w-0 items-center gap-0.5 sm:gap-1">
+          <nav className="order-3 flex w-full flex-wrap items-center gap-1 sm:order-none sm:w-auto sm:min-w-0 sm:flex-1">
             {nav.map((item) => {
               const Icon = item.icon;
               return (
@@ -67,7 +72,7 @@ export default function AppShell({ children, active }) {
                   key={item.to}
                   to={item.to}
                   className={cn(
-                    "flex shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground sm:px-2.5 sm:text-[13px]",
+                    "flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground sm:px-2.5 sm:text-[13px]",
                     active === item.to && "bg-white/5 text-foreground",
                     item.primary &&
                       active !== item.to &&
@@ -76,13 +81,14 @@ export default function AppShell({ children, active }) {
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span className="hidden md:inline">{t(item.key)}</span>
+                  <span className="hidden lg:inline">{t(item.key)}</span>
                 </Link>
               );
             })}
           </nav>
 
-          <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="order-2 ml-auto flex shrink-0 items-center gap-2 sm:order-none sm:gap-3">
+
             <div className="flex items-center rounded-md border hairline p-0.5">
               {["en", "ru"].map((code) => (
                 <button
@@ -123,7 +129,7 @@ export default function AppShell({ children, active }) {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-[1400px] px-5 pb-20 pt-8">{children}</main>
+      <main className="mx-auto w-full max-w-[1400px] px-4 pb-20 pt-6 sm:px-5 sm:pt-8">{children}</main>
     </div>
   );
 }

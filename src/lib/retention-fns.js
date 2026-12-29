@@ -5,6 +5,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
+import { requireOperator } from "@/lib/admin-middleware";
 import { planRetention } from "@/lib/retention/plan";
 
 const store = () => import("@/lib/commerce/ledger.server");
@@ -66,7 +67,7 @@ async function buildPlan(service) {
 }
 
 export const getRetentionOverview = createServerFn({ method: "GET" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const service = context.getBase44().asServiceRole;
@@ -88,7 +89,7 @@ export const getRetentionOverview = createServerFn({ method: "GET" })
   });
 
 export const recordRetentionRun = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .validator(
     z.object({
       mode: z.enum(["dry_run", "delete"]),

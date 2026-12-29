@@ -59,6 +59,8 @@ const COPY = {
       used_up: "That code has been used up.",
       already_used: "You have already used that code.",
       first_order_only: "That code is only for a first order.",
+      currency_unavailable: "That package is not sold in your currency.",
+      trial_used: "You have already used your free trial.",
       already_referred: "A referral code is already on your account.",
       self_referral: "You cannot use your own referral code.",
       not_pending: "That order is no longer pending.",
@@ -99,6 +101,8 @@ const COPY = {
       used_up: "Код исчерпан.",
       already_used: "Вы уже использовали этот код.",
       first_order_only: "Код только для первого заказа.",
+      currency_unavailable: "Этот пакет не продаётся в вашей валюте.",
+      trial_used: "Вы уже использовали пробное видео.",
       already_referred: "Реферальный код уже привязан к аккаунту.",
       self_referral: "Нельзя использовать свой реферальный код.",
       not_pending: "Заказ уже не ожидает оплаты.",
@@ -120,13 +124,15 @@ function BillingPage() {
   const [promo, setPromo] = useState("");
   const [referral, setReferral] = useState("");
 
+  // Prices are fetched for the language in view, so switching to Russian re-quotes the packages in
+  // roubles instead of showing a converted or stale amount.
   const reload = useCallback(() => {
     setLoading(true);
-    load()
+    load({ data: { lang } })
       .then(setData)
       .catch(() => setData(null))
       .finally(() => setLoading(false));
-  }, [load]);
+  }, [load, lang]);
 
   useEffect(() => {
     reload();
@@ -135,7 +141,9 @@ function BillingPage() {
   const handleBuy = async (planCode) => {
     setBusy(planCode);
     try {
-      const result = await createOrder({ data: { planCode, promoCode: promo.trim() || undefined } });
+      const result = await createOrder({
+        data: { planCode, promoCode: promo.trim() || undefined, lang },
+      });
       if (!result.ok) {
         toast.error(copy.reasons[result.reason] ?? result.reason);
       } else {

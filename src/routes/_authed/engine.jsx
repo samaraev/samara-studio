@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
+import { requireOperatorRoute } from "@/lib/adminGuard";
 import { KeyRound, Loader2, RefreshCw } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
 import AttemptsTable from "@/components/engine/AttemptsTable";
@@ -10,6 +11,7 @@ import { getAttemptDetail, getEngineOverview } from "@/lib/engine-fns";
 import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/engine")({
+  beforeLoad: requireOperatorRoute,
   head: () => ({ meta: [{ title: "Engine diagnostics — Samara Studio" }] }),
   component: EnginePage,
 });

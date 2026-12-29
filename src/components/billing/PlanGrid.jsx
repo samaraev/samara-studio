@@ -1,6 +1,6 @@
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatMoney, pricePerToken } from "@/lib/commerce/pricing";
+import { formatMoney, formatUnitPrice, pricePerUnit } from "@/lib/commerce/pricing";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -9,7 +9,8 @@ const COPY = {
     buy: "Buy",
     empty: "No packages published yet.",
     perVideo: "about {price} per video",
-    credits: "{count} credits",
+    credits: "{count} finished videos",
+    trialNote: "One free trial per account.",
     promo: "Offer ends {date}",
     reasons: {
       inactive: "Not on sale",
@@ -24,7 +25,8 @@ const COPY = {
     buy: "Купить",
     empty: "Пакеты пока не опубликованы.",
     perVideo: "около {price} за видео",
-    credits: "{count} кредитов",
+    credits: "{count} готовых видео",
+    trialNote: "Одно пробное видео на аккаунт.",
     promo: "Предложение до {date}",
     reasons: {
       inactive: "Не продаётся",
@@ -55,9 +57,10 @@ export default function PlanGrid({ plans = [], busy = "", onBuy }) {
         const name = (lang === "ru" ? plan.name_ru : plan.name_en) || plan.name_en || plan.code;
         const description = (lang === "ru" ? plan.description_ru : plan.description_en) || "";
         const badge = (lang === "ru" ? plan.badge_ru : plan.badge_en) || "";
+        const currency = plan.currency || "USD";
         const price = plan.price_effective_cents ?? plan.price_cents;
         const listPrice = plan.price_cents;
-        const perVideo = pricePerToken({ priceCents: price, tokens: plan.tokens });
+        const perVideo = pricePerUnit({ priceCents: price, tokens: plan.tokens });
         const purchasable = plan.purchasable !== false;
         const reason = plan.unavailable_reason && plan.unavailable_reason !== "ok"
           ? copy.reasons[plan.unavailable_reason] ?? plan.unavailable_reason
@@ -83,11 +86,11 @@ export default function PlanGrid({ plans = [], busy = "", onBuy }) {
 
             <div className="mt-2 flex items-baseline gap-2">
               <p className="text-[24px] font-semibold leading-none mono-num">
-                {formatMoney(price, plan.currency || "EUR", lang)}
+                {formatMoney(price, currency, lang)}
               </p>
               {plan.promo_live && Number(listPrice) > Number(price) ? (
                 <p className="text-[12px] text-muted-foreground line-through mono-num">
-                  {formatMoney(listPrice, plan.currency || "EUR", lang)}
+                  {formatMoney(listPrice, currency, lang)}
                 </p>
               ) : null}
             </div>
@@ -108,10 +111,14 @@ export default function PlanGrid({ plans = [], busy = "", onBuy }) {
               </p>
             ) : null}
 
-            {perVideo ? (
+            {perVideo !== null && perVideo > 0 ? (
               <p className="mt-0.5 text-[10.5px] text-muted-foreground/80">
-                {copy.perVideo.replace("{price}", formatMoney(perVideo, plan.currency || "EUR", lang))}
+                {copy.perVideo.replace("{price}", formatUnitPrice(perVideo, currency, lang))}
               </p>
+            ) : null}
+
+            {plan.trial ? (
+              <p className="mt-0.5 text-[10.5px] text-primary/80">{copy.trialNote}</p>
             ) : null}
 
             {description ? (

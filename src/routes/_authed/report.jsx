@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { requireOperatorRoute } from "@/lib/adminGuard";
 import AppShell from "@/components/shell/AppShell";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authed/report")({
+  beforeLoad: requireOperatorRoute,
   head: () => ({ meta: [{ title: "Build report — Samara Studio" }] }),
   component: ReportPage,
 });

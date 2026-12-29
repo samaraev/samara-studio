@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { requireOperatorRoute } from "@/lib/adminGuard";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, Info, ShieldCheck } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
 import WorkerContract from "@/components/audit/WorkerContract";
@@ -10,6 +11,7 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authed/audit")({
+  beforeLoad: requireOperatorRoute,
   head: () => ({ meta: [{ title: "Pre-installation audit — Samara Studio" }] }),
   component: AuditPage,
 });

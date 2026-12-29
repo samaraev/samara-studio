@@ -245,7 +245,7 @@ test("the public view of a credential carries no secret", () => {
 test("every credential operation requires a signed-in administrator", () => {
   const fns = source("src/lib/engine-credentials-fns.js");
   const exports = fns.match(/export const \w+ = createServerFn/g) ?? [];
-  const guards = fns.match(/\.middleware\(\[requireUser\]\)/g) ?? [];
+  const guards = fns.match(/\.middleware\(\[requireUser, requireOperator\]\)/g) ?? [];
   const adminChecks = fns.match(/assertAdmin\(context\.user\)/g) ?? [];
 
   assert.equal(exports.length, 4);

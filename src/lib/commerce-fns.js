@@ -8,7 +8,14 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { accountState } from "@/lib/commerce/credits";
-import { normalizeCode, orderTotals, planState, promoState } from "@/lib/commerce/pricing";
+import {
+  currencyForLang,
+  normalizeCode,
+  orderTotals,
+  planState,
+  promoState,
+  trialEligibility,
+} from "@/lib/commerce/pricing";
 
 const store = () => import("@/lib/commerce/ledger.server");
 
@@ -18,8 +25,12 @@ function asItems(page) {
 
 export const getBillingOverview = createServerFn({ method: "GET" })
   .middleware([requireUser])
-  .handler(async ({ context }) => {
+  .validator(z.object({ lang: z.enum(["en", "ru"]).optional() }).optional())
+  .handler(async ({ data, context }) => {
     const service = context.getBase44().asServiceRole;
+    // The site language decides the currency (English -> USD, Russian -> RUB). The browser sends a
+    // language, never an amount: every figure below comes from the package record on the server.
+    const currency = currencyForLang(data?.lang);
     const ledger = await store();
     const settings = await ledger.readSettings(service);
     const account = await ledger.accountFor(service, context.user.id, {
@@ -56,12 +67,14 @@ export const getBillingOverview = createServerFn({ method: "GET" })
     const state = accountState(fresh);
     const paidOrders = orders.filter((order) => order.status === "paid").length;
     const plans = asItems(plansPage)
-      .map((plan) => ({ plan, priced: planState({ plan, hasPaidOrder: paidOrders > 0 }) }))
+      .map((plan) => ({ plan, priced: planState({ plan, currency, hasPaidOrder: paidOrders > 0 }) }))
       .filter((row) => row.priced.visible)
       .map((row) => ({
         ...row.plan,
+        currency: row.priced.currency,
         price_effective_cents: row.priced.priceCents,
         promo_live: row.priced.promoLive,
+        trial: row.priced.trial,
         purchasable: row.priced.purchasable,
         unavailable_reason: row.priced.reason,
       }));
@@ -87,6 +100,7 @@ export const getBillingOverview = createServerFn({ method: "GET" })
         referralRewardCredits: settings.referral_reward_tokens,
         costMode: settings.cost_model?.mode ?? "flat",
       },
+      currency,
       plans,
       orders,
       transactions,
@@ -98,7 +112,13 @@ export const getBillingOverview = createServerFn({ method: "GET" })
 
 export const validatePromoCode = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(z.object({ code: z.string().min(1).max(32), planCode: z.string().min(1).max(40) }))
+  .validator(
+    z.object({
+      code: z.string().min(1).max(32),
+      planCode: z.string().min(1).max(40),
+      lang: z.enum(["en", "ru"]).optional(),
+    }),
+  )
   .handler(async ({ data, context }) => {
     const service = context.getBase44().asServiceRole;
     const plan = asItems(
@@ -115,7 +135,11 @@ export const validatePromoCode = createServerFn({ method: "POST" })
       service.entities.Order.filter({ user_id: context.user.id, status: "paid" }, { limit: 1 }),
     ]);
 
-    const priced = planState({ plan, hasPaidOrder: asItems(paidOrders).length > 0 });
+    const priced = planState({
+      plan,
+      currency: currencyForLang(data.lang),
+      hasPaidOrder: asItems(paidOrders).length > 0,
+    });
     const totals = orderTotals({
       priceCents: priced.priceCents,
       promo,
@@ -127,7 +151,12 @@ export const validatePromoCode = createServerFn({ method: "POST" })
       ok: totals.promoOk,
       reason: totals.promoOk ? "ok" : totals.promoReason,
       totals,
-      plan: { code: plan.code, tokens: plan.tokens, price_cents: plan.price_cents, currency: plan.currency },
+      plan: {
+        code: plan.code,
+        tokens: plan.tokens,
+        price_cents: priced.priceCents,
+        currency: priced.currency,
+      },
     };
   });
 
@@ -137,12 +166,15 @@ export const createTokenOrder = createServerFn({ method: "POST" })
     z.object({
       planCode: z.string().min(1).max(40),
       promoCode: z.string().max(32).optional(),
+      lang: z.enum(["en", "ru"]).optional(),
     }),
   )
   .handler(async ({ data, context }) => {
     const service = context.getBase44().asServiceRole;
     const ledger = await store();
-    const settings = await ledger.readSettings(service);
+    // Currency comes from the site language, and the amount comes from the package record in that
+    // currency. The caller supplies neither, so a manipulated payload cannot buy 50 videos for 1 USD.
+    const currency = currencyForLang(data.lang);
 
     const plan = asItems(
       await service.entities.PricingPlan.filter({ code: data.planCode, active: true }, { limit: 1 }),
@@ -164,8 +196,17 @@ export const createTokenOrder = createServerFn({ method: "POST" })
     ]);
 
     const hasPaidOrder = asItems(paidOrders).length > 0;
-    const priced = planState({ plan, hasPaidOrder });
+    const priced = planState({ plan, currency, hasPaidOrder });
     if (!priced.purchasable) return { ok: false, reason: priced.reason };
+
+    // The free trial is taken once per customer, whatever the UI does.
+    if (priced.trial) {
+      const history = asItems(
+        await service.entities.Order.filter({ user_id: context.user.id, plan_code: plan.code }, { limit: 20 }),
+      );
+      const trial = trialEligibility({ plan, orders: history });
+      if (!trial.ok) return { ok: false, reason: trial.reason };
+    }
 
     const totals = orderTotals({
       priceCents: priced.priceCents,
@@ -180,13 +221,14 @@ export const createTokenOrder = createServerFn({ method: "POST" })
       user_id: context.user.id,
       email: context.user.email ?? "",
       plan_code: plan.code,
-      plan_name: plan.name_en || plan.code,
+      plan_name: (data.lang === "ru" ? plan.name_ru : plan.name_en) || plan.name_en || plan.code,
       tokens: plan.tokens,
       bonus_tokens: totals.bonusTokens,
       subtotal_cents: totals.subtotalCents,
       discount_cents: totals.discountCents,
       total_cents: totals.totalCents,
-      currency: plan.currency || settings.currency,
+      // The order keeps the currency it was created in for good. Nothing later converts it.
+      currency: priced.currency,
       promo_code: promo?.code ?? "",
       status: "pending",
       provider: "manual",

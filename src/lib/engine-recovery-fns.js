@@ -6,11 +6,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
+import { requireOperator } from "@/lib/admin-middleware";
 import { recoverAttempts } from "@/lib/engine/recovery.server";
 import { readSettings } from "@/lib/commerce/ledger.server";
 
 export const runEngineRecovery = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requireUser, requireOperator])
   .validator(z.object({ limit: z.number().int().min(1).max(50).optional() }).optional())
   .handler(async ({ data, context }) => {
     if (context.user.role !== "admin") {
