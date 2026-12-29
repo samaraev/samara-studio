@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { AlertTriangle, CheckCircle2, Loader2, Upload, X } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { registerMedia } from "@/lib/server-fns";
+import { track } from "@/lib/marketing/analytics";
 import { getUploadLimits } from "@/lib/storage-fns";
 import { analyseMedia } from "@/lib/media/analysis";
 import { uploadFileDirect } from "@/lib/upload/direct-upload";
@@ -130,6 +131,7 @@ export default function MediaUploader({ projectId, onUploaded, onAsset, ensurePr
         update(id, { stage: "done", progress: 100 });
         toast.success(t("toast.mediaAdded"));
         if (asset) onAsset?.(asset);
+        if (asset) track("video_upload_complete", { kind: asset.kind ?? "video" });
       } catch (error) {
         update(id, { stage: "error", error: error?.message });
         toast.error(error?.message || t("toast.mediaFailed"));

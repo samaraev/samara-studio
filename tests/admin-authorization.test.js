@@ -121,7 +121,7 @@ test("every administrative route is gated before it renders", () => {
 });
 
 test("customer pages are not gated as owner", () => {
-  for (const file of ["index", "billing", "jobs", "create", "preferences", "projects.new"]) {
+  for (const file of ["dashboard", "billing", "jobs", "create", "preferences", "projects.new"]) {
     const source = read(`src/routes/_authed/${file}.jsx`);
     assert.doesNotMatch(source, /requireOwnerRoute/, `${file} stays available to customers`);
   }

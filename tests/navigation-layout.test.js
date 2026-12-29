@@ -46,7 +46,7 @@ test("page content starts below the bar with its own spacing", () => {
 });
 
 test("every customer page renders inside the same shell", () => {
-  for (const file of ["index", "billing", "jobs", "create", "preferences", "report", "projects.new"]) {
+  for (const file of ["dashboard", "billing", "jobs", "create", "preferences", "report", "projects.new"]) {
     const source = readFileSync(new URL(`../src/routes/_authed/${file}.jsx`, import.meta.url), "utf8");
     assert.match(source, /<AppShell/, `${file} uses the shared header`);
   }

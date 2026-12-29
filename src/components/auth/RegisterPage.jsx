@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { getAppParams } from "@/lib/app-params";
 import { passwordErrorMessage, passwordRules, UNMET_POLICY_MESSAGE } from "@/lib/passwordPolicy";
 import { safeReturnTo } from "@/lib/authReturnTo";
+import { track } from "@/lib/marketing/analytics";
 
 // On a private app a new address becomes an access request: the proven code confirms it for the owner.
 async function submitAccessRequest(confirmationToken) {
@@ -66,6 +67,7 @@ export function RegisterPage() {
     }
     setBusy(true);
     try {
+      track("signup_start", {});
       const result = await base44.auth.register({ email, password });
       setBreached(Boolean(result?.password_breached));
       setStep("otp");
@@ -100,6 +102,7 @@ export function RegisterPage() {
         return;
       }
       if (result?.access_token) base44.auth.setToken(result.access_token);
+      track("signup_complete", {});
       // Verified, with a breach warning the user hasn't seen yet: they read it before going on.
       if (result?.password_breached && !breached) {
         setStep("verified_with_note");
