@@ -15,20 +15,17 @@
 
 import { createFileRoute } from "@tanstack/react-router";
 import { secrets } from "base44:runtime";
-import { CONTRACT_NAME, contractDescriptor, normalizeReport } from "@/lib/engine/telemetry-contract";
+import { CONTRACT_NAME, contractDescriptor } from "@/lib/engine/telemetry-contract";
+import { retryChain } from "@/lib/engine/attempts";
 import {
-  attemptBillingView,
-  engineRestart,
-  reportDisposition,
-  retryChain,
-  storableTelemetry,
-} from "@/lib/engine/attempts";
-import { calculateEngineCost, costSnapshot } from "@/lib/engine/cost-breakdown";
-import { chargedCredits, netHeld, refundedCredits } from "@/lib/commerce/credits";
+  attemptResponse,
+  engineAuthorised,
+  evaluateAttempt,
+  settleRecord,
+  validateReport,
+} from "@/lib/engine/ingest";
 import { readSettings } from "@/lib/commerce/ledger.server";
 import { reconcileJob } from "@/lib/commerce/reconcile.server";
-
-const CHARGEABLE = ["ai_edit", "final_render", "rerender"];
 
 function json(body, status = 200) {
   return Response.json(body, { status });
@@ -56,12 +53,11 @@ function presentedToken(request) {
   return auth.replace(/^Bearer\s+/i, "");
 }
 
-async function ledgerFor(base44, userId, jobId) {
-  if (!userId || !jobId) return { held: 0, charged: 0, refunded: 0, rows: 0 };
-  const rows = asItems(
+async function jobLedgerRows(base44, userId, jobId) {
+  if (!userId || !jobId) return [];
+  return asItems(
     await base44.entities.TokenTransaction.filter({ user_id: userId, ref_type: "job", ref_id: jobId }, { limit: 30 }),
   );
-  return { held: netHeld(rows), charged: chargedCredits(rows), refunded: refundedCredits(rows), rows: rows.length };
 }
 
 export const Route = createFileRoute("/api/public-routes/engine")({
@@ -95,30 +91,16 @@ export const Route = createFileRoute("/api/public-routes/engine")({
         }
 
         const pinned = secrets.get("ENGINE_ID");
-        if (pinned) {
-          const claimed = String(body?.engine_id || body?.report?.engine_id || "").slice(0, 80);
-          if (claimed !== pinned) {
-            return json(
-              { error: "engine_not_authorised", message: "This engine id is not the authorised machine." },
-              403,
-            );
-          }
-        }
+        const pin = engineAuthorised({
+          claimed: String(body?.engine_id || body?.report?.engine_id || "").slice(0, 80),
+          pinned,
+        });
+        if (!pin.ok) return json(pin.body, pin.status);
 
         if (action === "attempt") {
-          const normalized = normalizeReport(body?.report ?? body);
-          if (!normalized.ok) {
-            return json(
-              {
-                error: "invalid_report",
-                contract: CONTRACT_NAME,
-                errors: normalized.errors.slice(0, 12),
-                warnings: normalized.warnings.slice(0, 12),
-              },
-              422,
-            );
-          }
-          const report = normalized.report;
+          const validated = validateReport(body?.report ?? body);
+          if (!validated.ok) return json(validated.body, validated.status);
+          const report = validated.report;
 
           let job;
           try {
@@ -127,13 +109,6 @@ export const Route = createFileRoute("/api/public-routes/engine")({
             return json({ error: "unknown_job", message: "No job with that identifier." }, 404);
           }
           if (!job) return json({ error: "unknown_job" }, 404);
-          if (report.project_id && job.project_id && report.project_id !== job.project_id) {
-            return json({ error: "project_mismatch" }, 422);
-          }
-          // Telemetry may only describe a job this machine actually held.
-          if (job.worker_id && pinned && job.worker_id !== pinned) {
-            return json({ error: "job_not_yours", message: "This job belongs to another engine." }, 403);
-          }
 
           const existingRows = asItems(
             await base44.entities.ProcessingAttempt.filter(
@@ -142,115 +117,57 @@ export const Route = createFileRoute("/api/public-routes/engine")({
             ),
           );
           const existing = existingRows[0] ?? null;
-          const disposition = reportDisposition({ existing, incoming: report, contract: normalized.contract });
+          const settings = await readSettings(base44);
+          const evaluation = evaluateAttempt({
+            report,
+            job,
+            existing,
+            settings,
+            ledgerRows: await jobLedgerRows(base44, job.created_by_id, job.id),
+            pinned: pinned ?? "",
+          });
 
-          if (!disposition.accept) {
-            if (disposition.duplicate && existing) {
-              await base44.entities.ProcessingAttempt.update(existing.id, {
-                duplicate_count: (existing.duplicate_count ?? 0) + 1,
+          if (!evaluation.ok) {
+            // A replay is recorded, never counted twice.
+            if (evaluation.duplicateOf) {
+              await base44.entities.ProcessingAttempt.update(evaluation.duplicateOf.id, {
+                duplicate_count: (evaluation.duplicateOf.duplicate_count ?? 0) + 1,
               });
             }
-            return json(
-              {
-                accepted: false,
-                reason: disposition.reason,
-                duplicate: disposition.duplicate === true,
-                stale: disposition.stale === true,
-                attempt_id: report.attempt_id,
-                job_id: report.job_id,
-              },
-              disposition.status === "rejected" ? 409 : 200,
-            );
+            return json(evaluation.body, evaluation.status);
           }
-
-          const settings = await readSettings(base44);
-          const ledger = await ledgerFor(base44, job.created_by_id, job.id);
-          const cost = calculateEngineCost({
-            model: settings.cost_model,
-            telemetry: report,
-            flatCredits: settings.tokens_per_video ?? 1,
-            heldCredits: ledger.held,
-          });
-          const restart = engineRestart({ existing, incoming: report });
 
           // Billing: only a job that already reached a terminal state can move credits, and the
-          // reconciliation decides that from the job, never from the report. Telemetry cannot
-          // complete a job, and a partial attempt is never billed as a completed one.
-          let reconciliation = null;
-          if (job.created_by_id && CHARGEABLE.includes(job.kind) && ["completed", "failed", "cancelled"].includes(job.status)) {
-            reconciliation = await reconcileJob({
-              service: base44,
-              settings,
-              job,
-              actorEmail: "engine",
-            });
-          }
+          // reconciliation decides that from the job, never from the report.
+          const reconciliation = evaluation.reconcile
+            ? await reconcileJob({ service: base44, settings, job, actorEmail: "engine" })
+            : null;
+          const ledgerAfter =
+            reconciliation?.action && reconciliation.action !== "none"
+              ? await jobLedgerRows(base44, job.created_by_id, job.id)
+              : null;
 
-          const ledgerAfter = reconciliation?.action && reconciliation.action !== "none"
-            ? await ledgerFor(base44, job.created_by_id, job.id)
-            : ledger;
-          const billing = attemptBillingView({
-            attempt: report,
+          const record = settleRecord({
+            record: evaluation.record,
+            report,
             job,
-            ledger: { held: ledgerAfter.held, charged: ledgerAfter.charged, refunded: ledgerAfter.refunded },
+            ledger: evaluation.ledger,
+            reconciliation,
+            ledgerAfter,
           });
-
-          const record = {
-            job_id: report.job_id,
-            project_id: job.project_id,
-            attempt_id: report.attempt_id,
-            attempt_number: report.attempt_number ?? ((job.attempts ?? 0) || 1),
-            contract_version: report.contract_version,
-            contract: report.contract,
-            engine_version: report.engine_version,
-            engine_id: report.engine_id ?? pinned ?? "",
-            outcome: report.outcome,
-            status: "accepted",
-            started_at: report.started_at,
-            completed_at: report.completed_at,
-            error_category: report.error_category,
-            error_message: report.error_message,
-            telemetry: storableTelemetry(report),
-            values: report.values,
-            models: (report.models ?? []).slice(0, 12),
-            completeness: report.completeness,
-            cost: costSnapshot(cost),
-            billing: {
-              ...billing,
-              reconciliation: reconciliation?.action ?? "none",
-              reconciliation_reason: reconciliation?.reason ?? "",
-              settled_credits: reconciliation?.credits ?? 0,
-            },
-            fingerprint: report.fingerprint,
-            previous_attempt_id: report.previous_attempt_id,
-            restart_detected: restart.restart === true,
-            received_at: new Date().toISOString(),
-          };
 
           const saved = existing
             ? await base44.entities.ProcessingAttempt.update(existing.id, record)
             : await base44.entities.ProcessingAttempt.create(record);
 
-          return json({
-            accepted: true,
-            superseded: disposition.supersedes === true,
-            attempt: {
-              id: saved.id,
-              attempt_id: report.attempt_id,
-              job_id: report.job_id,
-              outcome: report.outcome,
-              completeness: report.completeness,
-              cost: record.cost,
-              billing: record.billing,
-              restart_detected: record.restart_detected,
-            },
-            job_status: job.status,
-            job_retry: {
-              attempts: job.attempts ?? 0,
-              error: job.error ?? "",
-            },
-            contract: CONTRACT_NAME,
-          });
+          return json(
+            attemptResponse({
+              record,
+              savedId: saved.id,
+              superseded: evaluation.disposition?.supersedes === true,
+              job,
+            }),
+          );
         }
 
         if (action === "status") {
