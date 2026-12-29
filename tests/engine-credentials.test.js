@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 
 import {
+  CREDENTIAL_STATES,
   MIN_TOKEN_LENGTH,
   TOKEN_BITS,
   TOKEN_BYTES,
@@ -75,6 +76,15 @@ test("constant-time comparison accepts only an exact match", () => {
   assert.equal(secureCompare(token.toLowerCase(), token), false);
 });
 
+test("constant-time comparison never exits early inside the loop", () => {
+  const text = source("src/lib/engine/credentials.js");
+  const body = text.slice(text.indexOf("export function secureCompare"), text.indexOf("export function isAdmin"));
+  const loop = body.slice(body.indexOf("for ("));
+  // A difference must not short-circuit the comparison, or its position could be timed.
+  assert.equal(loop.includes("return false"), false);
+  assert.match(loop, /charCodeAt/);
+});
+
 test("only an administrator passes the credential guard", () => {
   assert.equal(isAdmin({ role: "admin" }), true);
   assert.equal(assertAdmin({ role: "admin", email: "owner@example.com" }), true);
@@ -97,9 +107,6 @@ test("credential state is honest about configuration and records", () => {
   assert.equal(none.active, null);
   assert.equal(none.canActivate, false);
 
-  const unmanaged = credentialSummary([], { configured: true });
-  assert.equal(unmanaged.state, "unmanaged");
-
   const pendingRecord = { id: "c1", status: "pending", hint: "smr_eng_abcd…wxyz", engine_id: "samara-win-01" };
   const pending = credentialSummary([pendingRecord], { configured: true, pinnedEngineId: "samara-win-01" });
   assert.equal(pending.state, "pending");
@@ -107,22 +114,69 @@ test("credential state is honest about configuration and records", () => {
   assert.equal(pending.pinned, true);
   assert.equal(pending.engineId, "samara-win-01");
 
-  const activeRecord = { id: "c2", status: "active", hint: "smr_eng_aaaa…bbbb", activated_at: "2026-12-29T10:00:00Z" };
-  const active = credentialSummary([activeRecord], { configured: true });
+  const activeRecord = {
+    id: "c2",
+    status: "active",
+    hint: "smr_eng_aaaa…bbbb",
+    activated_at: "2026-12-29T10:00:00Z",
+    engine_id: "samara-win-01",
+  };
+  const active = credentialSummary([activeRecord], { configured: true, pinnedEngineId: "samara-win-01" });
   assert.equal(active.state, "active");
   assert.equal(active.active.id, "c2");
   assert.equal(active.lastActivatedAt, "2026-12-29T10:00:00Z");
   assert.equal(active.rotations, 0);
 
-  const inactive = credentialSummary([activeRecord], { configured: false });
-  assert.equal(inactive.state, "inactive");
+  const rotating = credentialSummary([activeRecord, pendingRecord], { configured: true });
+  assert.equal(rotating.state, "rotation_pending");
+});
 
-  const revokedOnly = credentialSummary(
-    [{ id: "c3", status: "revoked", revoked_at: "2026-12-29T11:00:00Z" }],
-    { configured: true },
+test("revocation is only complete once the Base44 secret is gone", () => {
+  const revoked = { id: "c3", status: "revoked", revoked_at: "2026-12-29T11:00:00Z" };
+
+  const stillConfigured = credentialSummary([revoked], { configured: true });
+  assert.equal(stillConfigured.state, "revocation_pending");
+  assert.notEqual(stillConfigured.state, "revoked");
+  assert.equal(stillConfigured.revokedWhileConfigured, true);
+
+  const cleared = credentialSummary([revoked], { configured: false });
+  assert.equal(cleared.state, "revoked");
+  assert.equal(cleared.revokedWhileConfigured, false);
+
+  // Revoking a waiting token leaves the credential that actually works alone.
+  const stillWorking = credentialSummary([{ id: "a", status: "active" }, revoked], { configured: true });
+  assert.equal(stillWorking.state, "active");
+});
+
+test("configuration mismatch covers a secret with nothing behind it", () => {
+  assert.equal(credentialSummary([], { configured: true }).state, "configuration_mismatch");
+  assert.equal(
+    credentialSummary([{ id: "a", status: "active" }], { configured: false }).state,
+    "configuration_mismatch",
   );
-  assert.equal(revokedOnly.state, "unmanaged");
-  assert.equal(revokedOnly.revokedWhileConfigured, true);
+
+  const pinnedAway = credentialSummary(
+    [{ id: "a", status: "active", engine_id: "samara-win-01" }],
+    { configured: true, pinnedEngineId: "another-machine" },
+  );
+  assert.equal(pinnedAway.state, "configuration_mismatch");
+  assert.equal(pinnedAway.pinnedMismatch, true);
+});
+
+test("every state the screen can show is reachable", () => {
+  const seen = new Set(
+    [
+      credentialSummary([], { configured: false }),
+      credentialSummary([{ id: "p", status: "pending" }], { configured: true }),
+      credentialSummary([{ id: "a", status: "active" }], { configured: true }),
+      credentialSummary([{ id: "a", status: "active" }, { id: "p", status: "pending" }], { configured: true }),
+      credentialSummary([{ id: "r", status: "revoked" }], { configured: true }),
+      credentialSummary([{ id: "r", status: "revoked" }], { configured: false }),
+      credentialSummary([], { configured: true }),
+    ].map((summary) => summary.state),
+  );
+  for (const state of CREDENTIAL_STATES) assert.equal(seen.has(state), true, `unreachable state: ${state}`);
+  assert.equal(seen.size, CREDENTIAL_STATES.length);
 });
 
 test("rotation counts activations and never loses history", () => {
@@ -200,6 +254,26 @@ test("every credential operation requires a signed-in administrator", () => {
   assert.equal(/console\.(log|info|warn|error)/.test(fns), false);
 });
 
+test("verification compares in constant time and returns no secret", () => {
+  const fns = source("src/lib/engine-credentials-fns.js");
+  const verify = fns.slice(
+    fns.indexOf("export const verifyEngineCredential"),
+    fns.indexOf("export const revokeEngineCredential"),
+  );
+
+  // Only a boolean and a reason leave the handler; the compared value never does.
+  assert.equal((verify.match(/data\.token/g) ?? []).length, 1);
+  assert.equal(/return\s*\{[^}]*\btoken\b/s.test(verify), false);
+  assert.match(verify, /secureCompare\(configured, data\.token\.trim\(\)\)/);
+  assert.equal(/console\./.test(verify), false);
+  assert.match(verify, /assertAdmin\(context\.user\)/);
+  // No hint or prefix check, so a partial token cannot be probed.
+  assert.equal(/hint/.test(verify), false);
+  assert.equal(/startsWith|slice\(0/.test(verify), false);
+  // A candidate shorter than any real token is refused before any comparison happens.
+  assert.match(verify, /min\(20\)/);
+});
+
 test("the credential record cannot hold a token", () => {
   const schema = JSON.parse(source("base44/entities/EngineCredential.jsonc"));
   const fields = Object.keys(schema.properties);
@@ -219,6 +293,14 @@ test("the server secret module never returns a value to a caller", () => {
   assert.match(server, /crypto\.getRandomValues/);
   assert.match(server, /readSecret\("ENGINE_TOKEN"\)/);
   assert.match(server, /readSecret\("ENGINE_ID"\)/);
+});
+
+test("the credential page keeps the token in memory only", () => {
+  const page = source("src/routes/_authed/engine-credentials.jsx");
+  assert.equal(/localStorage|sessionStorage|document\.cookie/.test(page), false);
+  assert.match(page, /beforeunload/);
+  const panel = source("src/components/engine/OneTimeTokenPanel.jsx");
+  assert.equal(/localStorage|sessionStorage/.test(panel), false);
 });
 
 test("engine authentication is untouched and independent of credential management", () => {

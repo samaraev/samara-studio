@@ -100,30 +100,75 @@ export function credentialView(record) {
   };
 }
 
-// The state of the credential system as a whole. It answers four questions honestly:
-// is a secret configured, is pinning on, which record is active, and is anything waiting.
+// Every state the screen may show. "revoked" means the credential cannot authenticate any more,
+// which is only true once the Base44 secret stops holding it.
+export const CREDENTIAL_STATES = [
+  "not_configured",
+  "pending",
+  "active",
+  "rotation_pending",
+  "revocation_pending",
+  "revoked",
+  "configuration_mismatch",
+];
+
+function latestBy(records, field) {
+  return (
+    [...records].sort((left, right) =>
+      String(right[field] ?? right.created_date ?? "").localeCompare(String(left[field] ?? left.created_date ?? "")),
+    )[0] ?? null
+  );
+}
+
+// The state of the credential system as a whole. It answers one question honestly: can the engine
+// authenticate with what Base44 holds right now?
+//   not_configured         no secret and no live credential
+//   pending                a token was generated and is not active yet
+//   active                 a secret is configured and an active credential is recorded
+//   rotation_pending       a replacement waits while the current credential still works
+//   revocation_pending     revocation is recorded but Base44 still holds the secret
+//   revoked                revocation is recorded and the secret is gone, so the token is dead
+//   configuration_mismatch a secret is configured but cannot be tied to an active credential
 export function credentialSummary(records, options = {}) {
   const list = (Array.isArray(records) ? records : []).filter(Boolean);
   const configured = options.configured === true;
   const pinnedEngineId = String(options.pinnedEngineId ?? "").trim();
   const active = list.find((record) => record.status === "active") ?? null;
   const pending = list.find((record) => record.status === "pending") ?? null;
+  const revoked = latestBy(
+    list.filter((record) => record.status === "revoked"),
+    "revoked_at",
+  );
   const activated = list
     .map((record) => record.activated_at)
     .filter(Boolean)
     .sort()
     .reverse();
+  const pinnedMismatch = Boolean(pinnedEngineId && active?.engine_id && active.engine_id !== pinnedEngineId);
 
-  let state = "not_configured";
-  if (pending) state = "pending";
-  else if (active) state = configured ? "active" : "inactive";
-  else if (configured) state = "unmanaged";
+  let state;
+  if (!configured) {
+    if (!active && !pending && revoked) state = "revoked";
+    else if (active) state = "configuration_mismatch";
+    else state = "not_configured";
+  } else if (pending && active) {
+    state = "rotation_pending";
+  } else if (pending) {
+    state = "pending";
+  } else if (!active) {
+    state = revoked ? "revocation_pending" : "configuration_mismatch";
+  } else if (pinnedMismatch) {
+    state = "configuration_mismatch";
+  } else {
+    state = "active";
+  }
 
   return {
     state,
     configured,
     pinned: Boolean(pinnedEngineId),
     pinnedEngineId,
+    pinnedMismatch,
     engineId: pinnedEngineId || active?.engine_id || pending?.engine_id || "",
     active: credentialView(active),
     pending: credentialView(pending),
@@ -131,8 +176,8 @@ export function credentialSummary(records, options = {}) {
     lastActivatedAt: activated[0] ?? null,
     rotations: Math.max(0, activated.length - 1),
     canActivate: Boolean(pending) && configured,
-    // A revoked credential is only actually blocked once the Base44 secret stops holding it.
-    revokedWhileConfigured: configured && list.some((record) => record.status === "revoked"),
+    // Kept for callers that only need the fact, independent of which state won.
+    revokedWhileConfigured: configured && Boolean(revoked),
   };
 }
 

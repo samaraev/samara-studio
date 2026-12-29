@@ -1,182 +1,271 @@
-# Engine credential setup
+# Engine credential: setup, rotation and security audit
 
-Administrator-only procedure for the machine credential the local Samara engine uses to report
-telemetry to Base44.
+Audit date: 29 December 2026. Scope: the Engine Credential Management implementation added for the
+local Samara engine (`ENGINE_TOKEN` / `ENGINE_ID`). Method: every file read, the full test suite run,
+the production build run. No production credential was generated or activated during this audit, and
+the worker, queue, projects and payments were not touched.
 
 Screen: **Credentials** (`/engine-credentials`, linked from **Engine** and the operator navigation).
 
-> **What Base44 can and cannot do.** The app generates a token, shows it once, records metadata and
-> compares a candidate against its own secret in constant time. It **cannot write its own secrets**:
-> `ENGINE_TOKEN` is set by you in the dashboard. There is no API, no server function and no workflow in
-> this app that can create, read back or rotate a Base44 secret on your behalf. Any product that claims
-> otherwise is either storing the token in its own database or exposing it in its UI.
+> **The one hard limit.** Base44 secrets are write-only and cannot be written by app code. The app can
+> generate a token, show it once, record a hint, compare a candidate in constant time, and report
+> whether a secret exists. It cannot read `ENGINE_TOKEN` back, cannot set it, and cannot clear it. Every
+> step that touches the actual secret is a deliberate manual action in the dashboard.
 
 ---
 
-## 1. How the credential works
+## 1. One-time token recovery
 
-| Property | Value |
-|---|---|
-| Format | `smr_eng_` + 43 base64url characters |
-| Entropy | 32 random bytes = 256 bits |
-| Generator | `crypto.getRandomValues` on the server (platform secure RNG) |
-| Stored by Base44 | A hint only, e.g. `smr_eng_a1b2…9z8y` (8 of 43 characters) |
-| Stored as a secret | The full value, in the write-only `ENGINE_TOKEN` secret |
-| Compared | Constant time, in the engine route and in the verification action |
-| Sent by the engine | `x-engine-token` header (or `Authorization: Bearer`) |
+What actually happens, verified in the code rather than assumed:
 
-Never stored: the token itself in any entity, in any log, in telemetry, in a URL, in browser storage,
-or in the application source. The only copy Base44 keeps is the secret you paste into the dashboard,
-and the only copy the app shows is the one on the setup screen, once.
+| Situation | Behaviour | Recovery |
+|---|---|---|
+| Closes the tab before copying | The page registers a `beforeunload` guard while the value is on screen, so the browser asks first. If the close is confirmed, the value is gone | Rotate |
+| Refreshes (F5) | Same guard. The token lives in component state only: no `localStorage`, no `sessionStorage`, no cookie, no URL parameter, so a reload cannot restore it | Rotate |
+| Session expires | Credential actions return 401; the page reloads into the login screen and the in-memory value is lost | Rotate |
+| Clicks an in-app navigation link | The setup panel unmounts and the value is gone **without** a prompt, because `beforeunload` does not fire for client-side navigation. Known gap, documented below | Rotate |
+| Loses it after ticking "saved" | Gone. There is no recovery path by design | Rotate |
 
-What *is* recorded, in the admin-only `EngineCredential` entity: hint, status (`pending`, `active`,
-`superseded`, `revoked`), machine id, who created it, and the created / activated / superseded /
-revoked timestamps. No secret-derived value at all, not even a hash.
+Recovery is always secure rotation, and it is safe because generating a token never invalidates the
+credential that works: a new record is created as `pending` and only a *previous pending* record is
+superseded. The active credential and Base44's secret stay exactly as they are until you activate the
+replacement.
+
+There is no redisplay path anywhere in the system: `credentialView()` has no token field, the entity
+schema has no token field, and `generateEngineCredential` is the only action that returns a value, once,
+to the administrator who asked for it.
+
+Verified by tests: the page and the setup panel contain no `localStorage`/`sessionStorage`/cookie use,
+and the page registers `beforeunload` while a token is held.
+
+**Known gap:** in-app navigation away from the setup screen loses the value silently. It is
+recoverable (rotate) but not preventable without blocking the whole app shell. The setup screen now
+states this in plain words: losing the value breaks nothing, the credential in use keeps working.
 
 ---
 
-## 2. Generate a credential
+## 2. Revocation accuracy (corrected in this audit)
 
-1. Open **Credentials** as an administrator.
-2. Optionally fill **Machine ID** (`samara-win-01`) and a note. The machine id is for your reference;
-   enforcement of a machine identity is `ENGINE_ID`, described in section 4.
-3. **Generate token** → confirm.
+**Finding before the audit.** Revocation recorded intent correctly, but the interface could mislead:
 
-A token is created on the server. Nothing is activated yet: the record is `pending`, so a working
-credential is never invalidated by generating a new one.
+- A revoked credential whose `ENGINE_TOKEN` was still configured was reported as *"Configured outside
+  this workflow"* (state `unmanaged`). Nothing on the screen said "revocation is not complete".
+- There was no `revoked` state at all, and no state for a rotation in flight.
+- History rows read a flat "revoked" even while the old token still authenticated.
 
-## 3. Save it once
+**What the screen reports now.** Seven explicit states, derived only from facts the backend can prove
+(does the secret exist, and which records exist):
 
-The setup screen is the only place the value is ever visible.
+| State | Condition | Meaning |
+|---|---|---|
+| Not configured | No secret, no live credential | Nothing can authenticate |
+| Awaiting activation | A pending record, no active one, secret configured | A token exists but is not active yet |
+| Active | Secret configured + active record | The engine can authenticate |
+| Rotation pending | Pending record while an active one still works | A replacement waits; the current one is untouched |
+| **Revocation pending** | Revoked record + secret still configured | **Revocation is recorded but the token may still work** |
+| **Revoked** | Revoked record + no secret configured | **The only state that says revoked: the token is dead** |
+| Configuration mismatch | Secret configured with no active credential; active record but no secret; pinned `ENGINE_ID` differs from the active record's machine | The configuration cannot be trusted as stated |
 
-1. **Copy** the token, or select it and copy manually if the clipboard is blocked.
-2. Store it in your password manager. Treat it exactly like a password.
-3. Tick **I have securely saved this token**.
-4. **Finish setup** → confirm. The value is cleared from the page.
+The rule is enforced in one function and covered by tests: **the word "revoked" is only shown when
+`configured === false`.** While a secret remains, the screen says "Revocation pending" and the history
+row reads "revoked, secret still set".
 
-Leaving the page or reloading while it is on screen asks for confirmation first, because a reload
-destroys the only copy. If you lose it before saving, generate a new one: nothing else breaks.
+Tests: `revocation is only complete once the Base44 secret is gone`,
+`every state the screen can show is reachable`, `configuration mismatch covers a secret with nothing
+behind it`.
 
-## 4. Configure Base44
+**Still true and still manual:** revoking records the intent; it cannot remove the secret. To block the
+engine you must delete or replace `ENGINE_TOKEN` in Base44 Secrets. The screen says so in the red
+banner and in the revoke confirmation.
 
-1. Dashboard → **Secrets** → **Add Secret**.
-2. Name: `ENGINE_TOKEN`. Value: the token you just saved. Save.
-3. Optional pinning: add `ENGINE_ID` with the machine identifier (for example `samara-win-01`). When it
-   is set, every engine request must carry a matching `engine_id`, otherwise it is refused with `403`.
-   Use the same value as `WORKER_ID` unless the engine runs on a different machine from the worker.
+---
 
-The secret reaches the running backend within seconds. No republish is needed for a secret change.
+## 3. Local Windows storage
 
-## 5. Configure the Windows machine
+The engine must never hardcode the token, commit it, log it, keep it in plaintext config, or print it
+in diagnostics. Windows Credential Manager is the right store: it is per-user, encrypted by DPAPI, and
+not readable by other accounts on the machine.
 
-In `C:\SamaraStudio-v1`:
+### 3.1 Create the entry without exposing the value
 
-```json
-{
-  "base44_url": "https://samara-edit-flow.base44.app",
-  "engine_token": "<the same value>",
-  "engine_id": "samara-win-01"
+Recommended, no secret on a command line:
+
+```powershell
+# Generic credential, no /pass: Windows prompts for the password interactively.
+cmdkey /generic:SamaraStudio/engine_token /user:engine
+```
+
+Never do this: `cmdkey /generic:... /pass:<token>`. The value lands in the console, the PowerShell
+history file and any screen recording or transcript.
+
+Alternative when you prefer a scripted prompt:
+
+```powershell
+$secret = Read-Host -AsSecureString "Engine token"
+# Store with the CredentialManager module (Install-Module CredentialManager):
+New-StoredCredential -Target "SamaraStudio/engine_token" -UserName "engine" -SecurePassword $secret -Persist LocalMachine
+```
+
+### 3.2 Read it in the Rust engine
+
+```toml
+# Cargo.toml
+keyring = { version = "3", features = ["windows-native"] }
+```
+
+```rust
+use keyring::Entry;
+
+/// The only place the credential enters the process.
+fn engine_token() -> Result<String, Box<dyn std::error::Error>> {
+    Ok(Entry::new("SamaraStudio", "engine_token")?.get_password()?)
 }
 ```
 
-Restart the engine service after changing it (`worker/install_service.ps1` installs it as a service).
-Base44 and the engine must hold **identical** values, byte for byte: no trailing spaces, no quotes,
-no line break.
+Load it once at startup into a redacting wrapper, never into a plain `String` that can be printed:
 
-## 6. Verify
+```rust
+pub struct Secret(String);
 
-On the **Credentials** screen, paste the token into **Token to check** and press **Check token**.
+impl Secret {
+    pub fn expose(&self) -> &str { &self.0 }          // used only to build the header
+}
 
-| Result | Meaning |
-|---|---|
-| Green: matches | Base44 holds exactly this value |
-| Red: does not match | Base44 holds something else. Re-paste the secret in the dashboard |
-| Amber: not configured | `ENGINE_TOKEN` does not exist yet |
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(***)")                    // any log or panic message is safe
+    }
+}
 
-The check returns one boolean. It never returns, echoes or logs the configured secret.
-
-A successful check offers **Activate**, which marks the record `active` and the previous one
-`superseded`. Activation is metadata only: it changes no secret and no engine setting.
-
-Endpoint-level verification, without exposing anything:
-
-```bash
-# wrong or missing credential -> 401 {"error":"unauthorized"}
-# secret not configured      -> 503 {"error":"engine_token_not_configured"}
-# correct credential         -> 200 with the contract descriptor
-curl -s -X POST https://samara-edit-flow.base44.app/api/public-routes/engine \
-  -H "content-type: application/json" \
-  -H "x-engine-token: $ENGINE_TOKEN" \
-  -d '{"action":"contract"}'
+impl std::fmt::Display for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
 ```
 
-The engine route itself was not modified by this workflow.
+Resolution order at startup: `ENGINE_TOKEN` environment variable (service override, development) →
+Credential Manager entry → **fail closed** with an error that names the missing entry and never the
+value.
 
-## 7. Rotation
+### 3.3 Service account caveat
 
-1. **Generate token** → save the new value, finish the screen.
-2. Replace `ENGINE_TOKEN` in Base44 Secrets.
-3. Replace `engine_token` in the engine config and restart the service.
-4. Verify the new token, then **Activate**.
+Credential Manager is scoped to the Windows user. A service running as `LocalSystem` reads
+`LocalSystem`'s store, so an entry created while logged in as yourself is invisible to it. Pick one:
 
-Between steps 2 and 3 the engine is briefly refused. That window is unavoidable: one secret exists per
-app, and both sides must hold it. To avoid downtime, do step 2 and 3 back to back.
+1. **Dedicated service account (recommended).** Run the engine service as `.\svc-samara`, log in as that
+   account once, create the entry there.
+2. **Keep `LocalSystem`.** Use machine-scope DPAPI instead: `CryptProtectData` with
+   `CRYPTPROTECT_LOCAL_MACHINE`, storing only the encrypted blob in `%ProgramData%\SamaraStudio\`.
+   The blob is useless on another machine and readable only by that machine's services.
+3. **Development only.** A machine-level environment variable, set with
+   `[Environment]::SetEnvironmentVariable("ENGINE_TOKEN", $value, "Machine")`.
 
-The old credential is marked `superseded` when the new one activates. History is kept; nothing is
-deleted, so you can always see when each credential existed.
+### 3.4 Prohibited in the engine
 
-## 8. Revocation
+- No `println!`, `tracing`, `log`, `dbg!`, panic message or error string containing the value.
+- No `--print-token`, `--show-config` or diagnostic output that echoes it. Diagnostics may report
+  *whether* a token was loaded and its hint, never the value.
+- No plaintext in `config.json`, `.env`, a `.toml` or the repository. If a config file has a
+  `engine_token` field, remove it.
+- No token in a URL or query string. Send it in the `x-engine-token` header.
+- Disable HTTP client header logging (`reqwest`'s `debug` middleware prints headers) or redact the
+  header before it is written.
+- The token belongs in process memory only while the request is being made.
 
-Press **Revoke** on the active or pending record.
+`WORKER_TOKEN` is a separate credential for the job lifecycle and is unchanged by any of this.
 
-**This records the revocation; it does not remove the secret.** The app cannot change Base44 secrets,
-so the token keeps working until you do one of these:
+---
 
-- Delete `ENGINE_TOKEN` in Base44 Secrets → the engine route answers `503`, engine reporting stops.
-- Or replace it with a new token (section 7).
+## 4. Secret verification
 
-The screen shows a red warning whenever a revoked credential exists while `ENGINE_TOKEN` is still
-configured, so this cannot be forgotten quietly.
+Audited against `verifyEngineCredential` and `secureCompare`.
 
-## 9. Recovery after losing a credential
-
-| Situation | What to do |
+| Claim | Evidence |
 |---|---|
-| Lost before saving, secret not set | Generate a new one. Nothing was ever active |
-| Lost, secret already set and engine works | The engine keeps working. If you still need the value, rotate: generate, set both sides, activate |
-| Lost, secret set but engine refused | The values differ. Rotate both sides |
-| Machine reinstalled | Rotate, then set the new value on the machine |
-| Token leaked | Revoke, then immediately replace or delete `ENGINE_TOKEN`, then rotate |
+| Never returns the submitted token | The handler returns only `configured`, `matches`, `activated`, `reason`, `pinned`, `engineId` and `credential` (a `credentialView` with no token field). Test asserts exactly one `data.token` reference and no `token` key in any returned object |
+| Never logs it | No `console.*` in the credential server functions or the secrets module. Tests assert this |
+| Constant-time comparison | `secureCompare` compares every character of the longer string and has no `return false` inside the loop. Test asserts the loop body contains no early return |
+| Administrator only | `requireUser` middleware on all four actions, then `assertAdmin(context.user)` before any read; the `EngineCredential` entity is admin-only for read, create, update and delete. A customer gets 403 before anything is read |
+| No prefix or hint oracle | The whole string is compared once; there is no hint or prefix branch, and a candidate shorter than 20 characters is rejected by the validator before comparison. A wrong token produces one identical response wherever it differs |
+| Secret missing | Returns `configured: false`, never a different error shape that would reveal a partial secret |
 
-There is no recovery of the old value. That is the intended property of a write-only secret.
+**Residual observations, stated honestly:**
 
-## 10. Security properties
+- Length is compared first, so a request with a much shorter candidate returns marginally faster. The
+  token is fixed length and the validator clamps input to 200 characters, so this reveals nothing
+  usable.
+- A successful or failed check is not written to the audit trail. The check is stateless. If you want
+  a record of verification attempts, an audit row is the natural next addition.
+- The endpoint proves that Base44 holds the value you pasted. It does not prove the engine is using
+  it; only a live engine request does that (200 from the engine route, 401 for a wrong token, 503 while
+  the secret is missing).
 
-- Every credential action requires a signed-in **administrator**; the entity is admin-only at the
-  database level, so a customer cannot read credential records even for their own account.
-- A non-admin caller gets `403` from the server function, before any read.
-- The token is returned by exactly one action (`generate`), to the admin who asked, once.
-- No credential action writes to logs, telemetry, analytics or the audit trail with a value in it.
-- Revoking cannot resurrect a token; activating refuses a revoked or superseded record.
-- The engine credential is separate from `WORKER_TOKEN`, so telemetry access can be revoked without
-  touching the job lifecycle.
-- Worker API v5, its authentication, claim logic and lifecycle state machine are untouched.
+---
 
-## 11. Verification status
+## 5. Rotation sequence
 
-- Implemented: generation, one-time display, hint recording, verification, activation, supersession,
-  revocation, history, admin-only access, state derivation.
-- Tests: `tests/engine-credentials.test.js` (18 tests) — token shape and entropy, refusal of a short
-  random buffer, uniqueness over 500 generations, hint safety, constant-time comparison, the admin
-  guard, every credential state, rotation and revocation rules, no secret in the public view, no token
-  field in the schema, admin-only RLS, and unchanged engine and worker routes.
-- Full suite: 227 tests, 227 passing.
-- Manual, by design: creating `ENGINE_TOKEN` in the dashboard, pasting it into the engine config, and
-  restarting the engine service. No credential was generated or activated in production by this work.
+Preconditions: the current credential works, and you have its value or accept a short outage.
 
-## 12. Production safety for this change
+1. **Generate.** A `pending` record is created. The active credential and Base44's secret are
+   untouched. The screen shows **Rotation pending**.
+2. **Save the new value** and finish the setup screen.
+3. **Stage it on the machine:** store it as `SamaraStudio/engine_token_next` in Credential Manager.
+   The engine keeps using the current entry.
+4. **Replace `ENGINE_TOKEN`** in Base44 Secrets with the new value. From this moment the engine is
+   refused, which is expected.
+5. **Switch the engine** to the staged entry (rename or repoint the lookup) and restart the service.
+   Do steps 4 and 5 back to back: exactly one secret exists, so a mismatch window is unavoidable.
+6. **Verify:** check the new token on the Credentials screen, then confirm a real engine request
+   returns 200 from `/api/public-routes/engine`.
+7. **Activate.** The new record becomes active, the previous one is marked superseded, and the state
+   returns to **Active**.
+8. **Clean up:** delete the staging entry. Keep the old token only until step 6 passes.
 
-The worker `samara-win-01` stayed paused, the queued job `6b32cb36072ae96e4784e085` was not claimed or
-modified, no media was uploaded or deleted, no payment or retention action ran, and no engine
-credential was created or activated. Only the credential management code, its page, its entity and its
-tests were added.
+**Rollback:** if step 6 fails, put the previous value back into `ENGINE_TOKEN` and restart the engine.
+Because you had not activated yet, the old credential is still `active` and the system returns to a
+consistent state.
+
+**Anti-patterns that cause divergence:**
+
+- Setting Base44 to a value you have not saved anywhere.
+- Activating before the engine is proven to work.
+- Overwriting the only copy of the old token before the new one is verified.
+- Deleting a credential record to "clean up": there is no delete action, by design. History is the
+  record of what existed.
+- Leaving a revoked credential while the secret remains. The screen now reports this as **Revocation
+  pending**, not as done.
+
+---
+
+## 6. Manual setup steps (exact)
+
+1. **Generate:** Credentials → optionally Machine ID (`samara-win-01`) and a note → **Generate token**.
+2. **Save:** copy, store in your password manager, tick saved, **Finish setup**.
+3. **Base44 secret:** Dashboard → **Secrets** → **Add Secret** → name `ENGINE_TOKEN`, value = the token.
+   Optionally add `ENGINE_ID` = the machine identifier to pin one machine.
+4. **Windows:** create the Credential Manager entry (section 3.1) and make the engine read it
+   (section 3.2). Restart the engine service.
+5. **Verify:** Credentials → paste the token → **Check token** → then **Activate**.
+6. **Confirm from the engine side:** a request to `/api/public-routes/engine` with the header returns
+   200; a wrong token returns 401; a missing secret returns 503.
+
+## 7. Verification status
+
+- **Implemented:** token generation (256-bit, platform RNG), one-time display, hint recording,
+  constant-time verification, activation with supersession, revocation, history, the seven-state model,
+  admin-only access at both the server-function and database level, Windows storage documentation.
+- **Tested:** 233 tests, 233 passing (credential suite: 24). Covers token shape and entropy, weak-buffer
+  refusal, uniqueness, hint safety, constant-time behaviour, the admin guard, every credential state,
+  the revoked-while-configured rule, rotation and revocation plans, no secret in any returned view, no
+  token field in the schema, admin-only RLS, no logging, and unchanged engine and worker routes.
+- **Build:** clean.
+- **Manual by design:** writing `ENGINE_TOKEN`, storing it on the machine, restarting the service.
+- **Not done:** no production credential generated or activated; no audit-trail row for verification
+  attempts; no automated secret rotation (impossible: the app cannot write its own secrets).
+
+## 8. Production safety for this audit
+
+The worker `samara-win-01` remained paused, job `6b32cb36072ae96e4784e085` remained queued at attempts
+0, no project, media, payment or retention action ran, and the credential entity holds no records.
+Only the credential state model, its copy, its page and its tests changed.

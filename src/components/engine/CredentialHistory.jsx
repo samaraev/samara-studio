@@ -28,7 +28,7 @@ function stamp(value) {
   return date.toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" });
 }
 
-export default function CredentialHistory({ credentials, busy, onRevoke }) {
+export default function CredentialHistory({ credentials, secretConfigured, busy, onRevoke }) {
   const { t } = useI18n();
   const rows = credentials ?? [];
 
@@ -51,7 +51,9 @@ export default function CredentialHistory({ credentials, busy, onRevoke }) {
                   TONES[record.status] ?? TONES.superseded,
                 )}
               >
-                {t(`engineCred.status.${record.status}`)}
+                {record.status === "revoked" && secretConfigured
+                  ? t("engineCred.status.revokedPending")
+                  : t(`engineCred.status.${record.status}`)}
               </span>
               {record.engine_id ? (
                 <span className="font-mono text-[10.5px] text-muted-foreground">{record.engine_id}</span>

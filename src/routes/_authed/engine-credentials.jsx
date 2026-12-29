@@ -195,7 +195,12 @@ function EngineCredentialsPage() {
               onCheck={handleCheck}
               onActivate={handleActivate}
             />
-            <CredentialHistory credentials={data?.credentials ?? []} busy={busy} onRevoke={handleRevoke} />
+            <CredentialHistory
+              credentials={data?.credentials ?? []}
+              secretConfigured={data?.configured === true}
+              busy={busy}
+              onRevoke={handleRevoke}
+            />
             <CredentialInstructions />
           </div>
         )}

@@ -11,8 +11,10 @@ export const engineCredentialsEn = {
   "engineCred.state.not_configured": "Not configured",
   "engineCred.state.pending": "Awaiting activation",
   "engineCred.state.active": "Active",
-  "engineCred.state.inactive": "Recorded, secret missing",
-  "engineCred.state.unmanaged": "Configured outside this workflow",
+  "engineCred.state.rotation_pending": "Rotation pending",
+  "engineCred.state.revocation_pending": "Revocation pending",
+  "engineCred.state.revoked": "Revoked",
+  "engineCred.state.configuration_mismatch": "Configuration mismatch",
   "engineCred.configured": "ENGINE_TOKEN in Base44",
   "engineCred.configuredYes": "Configured",
   "engineCred.configuredNo": "Missing",
@@ -33,9 +35,11 @@ export const engineCredentialsEn = {
   "engineCred.warnRevoked":
     "A credential is revoked but ENGINE_TOKEN is still set in Base44. Clear or replace that secret, otherwise the old token still authenticates.",
   "engineCred.warnUnmanaged":
-    "ENGINE_TOKEN is set but no credential was recorded through this workflow. Verify it below to record which token is in use.",
+    "ENGINE_TOKEN is configured, but it is not tied to an active credential here, or the pinned machine id differs from the active one. Generate a credential, set it on both sides and activate it.",
   "engineCred.warnPending":
     "{hint} is waiting for activation. Set the same value as ENGINE_TOKEN in Base44 and on the engine, then verify it below.",
+  "engineCred.warnRevokedClear":
+    "Revocation is complete: no ENGINE_TOKEN is configured, so this credential cannot authenticate. Generate a new one to restore engine reporting.",
   "engineCred.generate": "Generate a new token",
   "engineCred.generateNote":
     "A 256-bit token is created on the server with the platform's secure random generator. It is shown once, never stored in the database and never written to logs.",
@@ -51,6 +55,8 @@ export const engineCredentialsEn = {
   "engineCred.oneTimeIntro": "Copy this value now and keep it with your other machine credentials.",
   "engineCred.oneTimeWarning":
     "This is the only time this value is shown. Base44 keeps it write-only, so it cannot be displayed again. If you lose it, generate a new one.",
+  "engineCred.lossRecovery":
+    "Lost it, refreshed or closed the tab? Nothing is broken: the credential in use keeps working. Generate a new one and activate it once both sides hold it.",
   "engineCred.copy": "Copy",
   "engineCred.copied": "Copied",
   "engineCred.copyFailed": "The clipboard is not available. Select the value above and copy it manually.",
@@ -88,6 +94,7 @@ export const engineCredentialsEn = {
   "engineCred.status.active": "active",
   "engineCred.status.superseded": "superseded",
   "engineCred.status.revoked": "revoked",
+  "engineCred.status.revokedPending": "revoked, secret still set",
   "engineCred.revoke": "Revoke",
   "engineCred.revokeConfirm": "Revoke this credential?",
   "engineCred.revokeBody":
@@ -121,8 +128,10 @@ export const engineCredentialsRu = {
   "engineCred.state.not_configured": "Не настроено",
   "engineCred.state.pending": "Ждёт активации",
   "engineCred.state.active": "Активен",
-  "engineCred.state.inactive": "Запись есть, секрета нет",
-  "engineCred.state.unmanaged": "Настроено вне этого экрана",
+  "engineCred.state.rotation_pending": "Идёт замена",
+  "engineCred.state.revocation_pending": "Отзыв не завершён",
+  "engineCred.state.revoked": "Отозван",
+  "engineCred.state.configuration_mismatch": "Несоответствие настройки",
   "engineCred.configured": "ENGINE_TOKEN в Base44",
   "engineCred.configuredYes": "Настроен",
   "engineCred.configuredNo": "Отсутствует",
@@ -143,9 +152,11 @@ export const engineCredentialsRu = {
   "engineCred.warnRevoked":
     "Доступ отозван, но ENGINE_TOKEN всё ещё задан в Base44. Удалите или замените секрет, иначе старый токен продолжит работать.",
   "engineCred.warnUnmanaged":
-    "ENGINE_TOKEN задан, но через этот экран доступ не создавался. Проверьте токен ниже, чтобы записать, какой именно используется.",
+    "ENGINE_TOKEN задан, но не связан с активным доступом, либо привязанный ID машины отличается от активного. Создайте доступ, задайте его с обеих сторон и активируйте.",
   "engineCred.warnPending":
     "{hint} ждёт активации. Задайте это же значение как ENGINE_TOKEN в Base44 и на движке, затем проверьте его ниже.",
+  "engineCred.warnRevokedClear":
+    "Отзыв завершён: ENGINE_TOKEN не задан, поэтому этот доступ не может авторизоваться. Создайте новый, чтобы вернуть отчёты движка.",
   "engineCred.generate": "Создать новый токен",
   "engineCred.generateNote":
     "Токен на 256 бит создаётся на сервере криптостойким генератором платформы. Он показывается один раз, не сохраняется в базе и не попадает в журналы.",
@@ -163,6 +174,8 @@ export const engineCredentialsRu = {
     "Скопируйте значение сейчас и сохраните вместе с остальными машинными доступами.",
   "engineCred.oneTimeWarning":
     "Это единственный раз, когда значение показывается. Base44 хранит его только для записи и не может показать снова. Если потеряете, создайте новый.",
+  "engineCred.lossRecovery":
+    "Потеряли, обновили страницу или закрыли вкладку? Ничего не сломано: действующий доступ продолжает работать. Создайте новый и активируйте его, когда значение будет задано с обеих сторон.",
   "engineCred.copy": "Копировать",
   "engineCred.copied": "Скопировано",
   "engineCred.copyFailed": "Буфер обмена недоступен. Выделите значение выше и скопируйте вручную.",
@@ -200,6 +213,7 @@ export const engineCredentialsRu = {
   "engineCred.status.active": "активен",
   "engineCred.status.superseded": "заменён",
   "engineCred.status.revoked": "отозван",
+  "engineCred.status.revokedPending": "отозван, секрет ещё задан",
   "engineCred.revoke": "Отозвать",
   "engineCred.revokeConfirm": "Отозвать этот доступ?",
   "engineCred.revokeBody":

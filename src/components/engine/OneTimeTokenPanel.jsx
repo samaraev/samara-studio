@@ -76,6 +76,10 @@ export default function OneTimeTokenPanel({ token, hint, saved, onSavedChange, o
         ))}
       </ol>
 
+      <p className="mt-3 rounded-md border hairline bg-[hsl(var(--surface-2))] p-2 text-[10.5px] leading-relaxed text-muted-foreground">
+        {t("engineCred.lossRecovery")}
+      </p>
+
       <div className="mt-4 flex items-start gap-2.5 rounded-md border hairline bg-[hsl(var(--surface-2))] p-3">
         <Checkbox id="saved-token" checked={saved} onCheckedChange={(value) => onSavedChange(value === true)} />
         <Label htmlFor="saved-token" className="cursor-pointer text-[11.5px] leading-relaxed">

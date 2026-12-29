@@ -4,10 +4,28 @@ import { cn } from "@/lib/utils";
 const TONES = {
   active: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
   pending: "border-amber-500/40 bg-amber-500/10 text-amber-300",
-  ready: "border-sky-500/40 bg-sky-500/10 text-sky-300",
-  not_configured: "border-red-500/40 bg-red-500/10 text-red-300",
-  inactive: "border-white/15 bg-white/5 text-muted-foreground",
-  unmanaged: "border-sky-500/40 bg-sky-500/10 text-sky-300",
+  rotation_pending: "border-sky-500/40 bg-sky-500/10 text-sky-300",
+  revocation_pending: "border-red-500/40 bg-red-500/10 text-red-300",
+  revoked: "border-white/15 bg-white/5 text-muted-foreground",
+  configuration_mismatch: "border-red-500/40 bg-red-500/10 text-red-300",
+  not_configured: "border-amber-500/40 bg-amber-500/10 text-amber-300",
+};
+
+// One line of guidance per state, so the screen never leaves the administrator guessing.
+const HINTS = {
+  not_configured: { key: "engineCred.warnMissing", tone: "amber" },
+  pending: { key: "engineCred.warnPending", tone: "amber" },
+  rotation_pending: { key: "engineCred.warnPending", tone: "sky" },
+  revocation_pending: { key: "engineCred.warnRevoked", tone: "red" },
+  revoked: { key: "engineCred.warnRevokedClear", tone: "neutral" },
+  configuration_mismatch: { key: "engineCred.warnUnmanaged", tone: "red" },
+};
+
+const HINT_TONES = {
+  amber: "border-amber-500/30 bg-amber-500/10 text-amber-200/90",
+  sky: "border-sky-500/30 bg-sky-500/10 text-sky-200/90",
+  red: "border-red-500/30 bg-red-500/10 text-red-200/90",
+  neutral: "border-white/10 bg-white/5 text-muted-foreground",
 };
 
 function stamp(value) {
@@ -31,6 +49,7 @@ export default function CredentialStatusCard({ summary }) {
   const { t } = useI18n();
   const state = summary?.state ?? "not_configured";
   const active = summary?.active ?? null;
+  const hint = HINTS[state] ?? null;
 
   return (
     <section className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">
@@ -38,7 +57,12 @@ export default function CredentialStatusCard({ summary }) {
         <h2 className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
           {t("engineCred.statusTitle")}
         </h2>
-        <span className={cn("rounded-full border px-2 py-0.5 text-[10.5px] font-medium", TONES[state] ?? TONES.inactive)}>
+        <span
+          className={cn(
+            "rounded-full border px-2 py-0.5 text-[10.5px] font-medium",
+            TONES[state] ?? TONES.revoked,
+          )}
+        >
           {t(`engineCred.state.${state}`)}
         </span>
       </div>
@@ -74,27 +98,9 @@ export default function CredentialStatusCard({ summary }) {
         </div>
       ) : null}
 
-      {!summary?.configured ? (
-        <p className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] leading-relaxed text-amber-200/90">
-          {t("engineCred.warnMissing")}
-        </p>
-      ) : null}
-
-      {summary?.revokedWhileConfigured ? (
-        <p className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 p-2 text-[11px] leading-relaxed text-red-200/90">
-          {t("engineCred.warnRevoked")}
-        </p>
-      ) : null}
-
-      {summary?.state === "unmanaged" ? (
-        <p className="mt-3 rounded-md border border-sky-500/30 bg-sky-500/10 p-2 text-[11px] leading-relaxed text-sky-200/90">
-          {t("engineCred.warnUnmanaged")}
-        </p>
-      ) : null}
-
-      {summary?.pending ? (
-        <p className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] leading-relaxed text-amber-200/90">
-          {t("engineCred.warnPending", { hint: summary.pending.hint })}
+      {hint ? (
+        <p className={cn("mt-3 rounded-md border p-2 text-[11px] leading-relaxed", HINT_TONES[hint.tone])}>
+          {t(hint.key, { hint: summary?.pending?.hint ?? "" })}
         </p>
       ) : null}
     </section>
