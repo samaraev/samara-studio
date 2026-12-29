@@ -5,7 +5,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { secrets } from "base44:runtime";
 import { requireUser } from "@/lib/auth-middleware";
-import { requireOperator as operatorGate } from "@/lib/admin-middleware";
+import { requireOwner as operatorGate } from "@/lib/admin-middleware";
+import { isOwner } from "@/lib/admin";
 import { CONTRACT_NAME, CONTRACT_VERSION } from "@/lib/engine/telemetry-contract";
 import { attemptBillingView } from "@/lib/engine/attempts";
 import { readCostModel } from "@/lib/commerce/cost-model";
@@ -15,16 +16,16 @@ function asItems(page) {
   return Array.isArray(page) ? page : page?.items ?? [];
 }
 
-async function requireOperator(context) {
-  if (context.user.role !== "admin") {
-    throw new Error("Only the workspace operator can open engine diagnostics.");
+async function requireOwner(context) {
+  if (!isOwner(context.user)) {
+    throw new Error("Only the workspace owner can open engine diagnostics.");
   }
 }
 
 export const getEngineOverview = createServerFn({ method: "GET" })
   .middleware([requireUser, operatorGate])
   .handler(async ({ context }) => {
-    await requireOperator(context);
+    await requireOwner(context);
     const service = context.getBase44().asServiceRole;
 
     const [attemptsPage, jobsPage, projectsPage, settingsPage, workersPage] = await Promise.all([
@@ -108,7 +109,7 @@ export const getAttemptDetail = createServerFn({ method: "GET" })
   .middleware([requireUser, operatorGate])
   .validator(z.object({ attemptId: z.string().min(1) }))
   .handler(async ({ data, context }) => {
-    await requireOperator(context);
+    await requireOwner(context);
     const service = context.getBase44().asServiceRole;
     try {
       const attempt = await service.entities.ProcessingAttempt.get(data.attemptId);

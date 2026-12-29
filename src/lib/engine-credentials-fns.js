@@ -8,7 +8,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
-import { requireOperator } from "@/lib/admin-middleware";
+import { requireOwner } from "@/lib/admin-middleware";
 import {
   activationPlan,
   assertAdmin,
@@ -33,7 +33,7 @@ async function listCredentials(service) {
 
 // Configured state, pinning, the active record and the full history. No secret value is returned.
 export const getEngineCredentials = createServerFn({ method: "GET" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .handler(async ({ context }) => {
     assertAdmin(context.user);
     const service = context.getBase44().asServiceRole;
@@ -50,7 +50,7 @@ export const getEngineCredentials = createServerFn({ method: "GET" })
 
 // Generates a new token and records only its hint. The value is returned once, in this response.
 export const generateEngineCredential = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       engineId: z.string().max(120).optional(),
@@ -86,7 +86,7 @@ export const generateEngineCredential = createServerFn({ method: "POST" })
 // Compares a candidate with the configured secret in constant time and reports only a boolean.
 // With activate=true and a match, the pending record becomes active and the previous one superseded.
 export const verifyEngineCredential = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       token: z.string().min(20).max(200),
@@ -148,7 +148,7 @@ export const verifyEngineCredential = createServerFn({ method: "POST" })
 // Records the revocation. It cannot clear the Base44 secret, so the response says whether the secret
 // is still configured: until it is cleared or replaced, the old token still authenticates.
 export const revokeEngineCredential = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       credentialId: z.string().min(1),

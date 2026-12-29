@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { requireOperatorRoute } from "@/lib/adminGuard";
+import { requireOwnerRoute } from "@/lib/adminGuard";
+import { isOwner } from "@/lib/admin";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, Info, ShieldCheck } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
 import WorkerContract from "@/components/audit/WorkerContract";
@@ -11,7 +12,7 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authed/audit")({
-  beforeLoad: requireOperatorRoute,
+  beforeLoad: requireOwnerRoute,
   head: () => ({ meta: [{ title: "Pre-installation audit — Samara Studio" }] }),
   component: AuditPage,
 });
@@ -35,7 +36,7 @@ function AuditPage() {
     );
   }
 
-  if (user?.role !== "admin") {
+  if (!isOwner(user)) {
     return (
       <AppShell active="/audit">
         <p className="max-w-lg text-[12.5px] leading-relaxed text-muted-foreground">

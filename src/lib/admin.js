@@ -1,35 +1,42 @@
-// Who may operate Samara Studio. Pure, so the same rule can be tested and read on both sides.
+// Who is the Samara Studio owner. One rule, in one place, used by the UI, the route guards and every
+// server function.
 //
-// The trusted identity is the platform role on the account (`admin`), read from the session by the
-// server on every call. Nothing here trusts the browser, a URL, a payload or a hidden link.
-//
-// An optional owner allowlist narrows that further: when SAMARA_OWNER_EMAILS is configured on the
-// server, an admin whose address is not on the list is refused. Unset, every platform admin keeps
-// access, which is what stops a misconfiguration from locking the owner out of their own studio.
+// The identity is the email on the authenticated session, read server-side from the platform's user
+// record. It is trimmed and lowercased before comparison, so casing and stray whitespace cannot
+// change the answer. Nothing here trusts a browser, a payload, a URL or a role: holding the platform
+// admin role grants nothing, and there is no allowlist, environment variable or fallback that widens
+// access. An account without this email is a customer, always.
 
-export const OWNER_ENV = "SAMARA_OWNER_EMAILS";
+export const OWNER_EMAIL = "phil.samaraev@gmail.com";
 
-// "a@x.com, b@y.com" or ["a@x.com"] -> ["a@x.com", "b@y.com"]. Junk is dropped rather than trusted.
-export function parseOwners(value) {
-  const raw = Array.isArray(value) ? value : String(value ?? "").split(/[,;\s]+/);
-  const emails = raw
-    .map((entry) => String(entry ?? "").trim().toLowerCase())
-    .filter((entry) => entry.includes("@") && entry.length <= 200);
-  return [...new Set(emails)].slice(0, 20);
+export function normalizeEmail(value) {
+  return String(value ?? "").trim().toLowerCase();
 }
 
-// Admin requires the platform role. The allowlist, when present, is an additional requirement,
-// never a replacement: an allowlisted address without the admin role is still refused.
-export function isOperator(user, { owners = [] } = {}) {
-  if (!user || user.role !== "admin") return false;
-  const list = parseOwners(owners);
-  if (!list.length) return true;
-  const email = String(user.email ?? "").trim().toLowerCase();
-  return Boolean(email) && list.includes(email);
+export function isOwnerEmail(email) {
+  const normalized = normalizeEmail(email);
+  return normalized.length > 0 && normalized === OWNER_EMAIL;
+}
+
+// The platform records verification as `is_verified` on the user. Where a record does not carry the
+// flag at all, the check falls back to the email alone rather than refusing the owner.
+const VERIFICATION_FLAGS = ["is_verified", "email_verified", "emailVerified"];
+
+export function verificationState(user) {
+  for (const flag of VERIFICATION_FLAGS) {
+    if (typeof user?.[flag] === "boolean") return user[flag];
+  }
+  return null;
+}
+
+export function isOwner(user) {
+  if (!user || typeof user !== "object") return false;
+  if (verificationState(user) === false) return false;
+  return isOwnerEmail(user.email);
 }
 
 export function forbidden() {
-  return Object.assign(new Error("Only the workspace operator can do this."), {
+  return Object.assign(new Error("Only the workspace owner can do this."), {
     status: 403,
     code: "FORBIDDEN",
   });

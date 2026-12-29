@@ -5,7 +5,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
-import { requireOperator } from "@/lib/admin-middleware";
+import { requireOwner } from "@/lib/admin-middleware";
+import { isOwner } from "@/lib/admin";
 import { planRetention } from "@/lib/retention/plan";
 
 const store = () => import("@/lib/commerce/ledger.server");
@@ -16,7 +17,7 @@ function asItems(page) {
 }
 
 function adminOnly(user) {
-  if (user?.role !== "admin") throw new Error("Only the workspace operator can manage retention.");
+  if (!isOwner(user)) throw new Error("Only the workspace owner can manage retention.");
 }
 
 const ACTIVE = ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"];
@@ -67,7 +68,7 @@ async function buildPlan(service) {
 }
 
 export const getRetentionOverview = createServerFn({ method: "GET" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const service = context.getBase44().asServiceRole;
@@ -89,7 +90,7 @@ export const getRetentionOverview = createServerFn({ method: "GET" })
   });
 
 export const recordRetentionRun = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       mode: z.enum(["dry_run", "delete"]),

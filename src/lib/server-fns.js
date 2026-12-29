@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { secrets } from "base44:runtime";
 import { requireUser } from "@/lib/auth-middleware";
-import { requireOperator } from "@/lib/admin-middleware";
+import { requireOwner } from "@/lib/admin-middleware";
+import { isOwner } from "@/lib/admin";
 import { samaraToFreecut, freecutToSamara } from "@/lib/edl/freecut";
 import { accountState } from "@/lib/commerce/credits";
 import { ASPECT_PRESETS, createDemoEdl, createEmptyEdl, edlDurationFrames } from "@/lib/edl/samara";
@@ -40,7 +41,7 @@ export const listWorkspace = createServerFn({ method: "GET" })
     ]);
     const projects = asItems(projectsPage);
     const jobs = asItems(jobsPage);
-    const isAdmin = context.user.role === "admin";
+    const isAdmin = isOwner(context.user);
 
     // The wallet is read server-side so the dashboard never guesses a balance.
     const commerce = await import("@/lib/commerce/ledger.server");
@@ -117,8 +118,8 @@ export const getProjectWorkspace = createServerFn({ method: "GET" })
       media: asItems(mediaPage),
       versions: asItems(versionsPage),
       jobs: asItems(jobsPage),
-      worker: context.user.role === "admin" ? workerRecord : workerSummary(workerRecord),
-      isAdmin: context.user.role === "admin",
+      worker: isOwner(context.user) ? workerRecord : workerSummary(workerRecord),
+      isAdmin: isOwner(context.user),
     };
   });
 
@@ -381,7 +382,7 @@ export const queueRenderJob = createServerFn({ method: "POST" })
       progress: 0,
       engine: "production",
       provider: "local_windows",
-      priority: context.user.role === "admin" ? data.priority ?? 0 : 0,
+      priority: isOwner(context.user) ? data.priority ?? 0 : 0,
       brief,
       message: data.kind === "ai_edit" ? "Waiting for the worker to pick up the analysis." : "Waiting for the worker to pick up the render.",
       payload: {
@@ -438,7 +439,7 @@ export const queueRenderJob = createServerFn({ method: "POST" })
 // A diagnostic job is the only way to prove the local Whisper path works without touching a
 // customer project: one short audio file in, one transcript out, nothing else.
 export const queueDiagnosticJob = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       name: z.string().min(1).max(240),
@@ -449,7 +450,7 @@ export const queueDiagnosticJob = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data, context }) => {
-    if (context.user.role !== "admin") {
+    if (!isOwner(context.user)) {
       throw new Error("Only the workspace operator can run a diagnostic.");
     }
     const service = context.getBase44().asServiceRole;
@@ -554,17 +555,17 @@ export const getJobs = createServerFn({ method: "GET" })
     return {
       jobs: asItems(jobsPage),
       projectNames: Object.fromEntries(asItems(projectsPage).map((p) => [p.id, p.name])),
-      isAdmin: context.user.role === "admin",
+      isAdmin: isOwner(context.user),
     };
   });
 
 // The test worker. It is an explicitly labelled simulator that exercises the real
 // job contract and the real conversion layer. It never claims to render with FFmpeg.
 export const runTestWorkerStep = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(z.object({ jobId: z.string().optional() }))
   .handler(async ({ data, context }) => {
-    if (context.user.role !== "admin") {
+    if (!isOwner(context.user)) {
       throw new Error("Only the workspace operator can run the test worker.");
     }
     const base44 = context.getBase44().asServiceRole;
@@ -759,9 +760,9 @@ function workerSummary(worker) {
 }
 
 export const getProcessingOverview = createServerFn({ method: "GET" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .handler(async ({ context }) => {
-    if (context.user.role !== "admin") {
+    if (!isOwner(context.user)) {
       throw new Error("Only the workspace operator can open the processing dashboard.");
     }
     const service = context.getBase44().asServiceRole;
@@ -800,10 +801,10 @@ export const getProcessingOverview = createServerFn({ method: "GET" })
   });
 
 export const setWorkerPaused = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(z.object({ paused: z.boolean() }))
   .handler(async ({ data, context }) => {
-    if (context.user.role !== "admin") {
+    if (!isOwner(context.user)) {
       throw new Error("Only the workspace operator can change processing.");
     }
     const service = context.getBase44().asServiceRole;
@@ -817,10 +818,10 @@ export const setWorkerPaused = createServerFn({ method: "POST" })
   });
 
 export const retryJob = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(z.object({ jobId: z.string().min(1) }))
   .handler(async ({ data, context }) => {
-    if (context.user.role !== "admin") {
+    if (!isOwner(context.user)) {
       throw new Error("Only the workspace operator can retry jobs.");
     }
     const service = context.getBase44().asServiceRole;
@@ -843,7 +844,7 @@ export const retryJob = createServerFn({ method: "POST" })
   });
 
 export const saveWorkerConfig = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       modelEndpoint: z.string().max(240).optional(),
@@ -853,7 +854,7 @@ export const saveWorkerConfig = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data, context }) => {
-    if (context.user.role !== "admin") {
+    if (!isOwner(context.user)) {
       throw new Error("Only the workspace operator can configure processing.");
     }
     const service = context.getBase44().asServiceRole;

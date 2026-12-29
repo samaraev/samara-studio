@@ -5,12 +5,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
-import { requireOperator } from "@/lib/admin-middleware";
+import { requireOwner } from "@/lib/admin-middleware";
+import { isOwner } from "@/lib/admin";
 
 const service = () => import("@/lib/storage/service.server");
 
 function adminOnly(user) {
-  if (user?.role !== "admin") throw new Error("Only the workspace operator can change storage.");
+  if (!isOwner(user)) throw new Error("Only the workspace owner can change storage.");
 }
 
 export const getUploadLimits = createServerFn({ method: "GET" })
@@ -133,7 +134,7 @@ export const recordDeliveryDownload = createServerFn({ method: "POST" })
   });
 
 export const getStorageOverview = createServerFn({ method: "GET" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const svc = await service();
@@ -141,7 +142,7 @@ export const getStorageOverview = createServerFn({ method: "GET" })
   });
 
 export const saveStorageSettings = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       max_file_bytes: z.number().int().positive().optional(),
@@ -165,7 +166,7 @@ export const saveStorageSettings = createServerFn({ method: "POST" })
   });
 
 export const testStorageConnection = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const svc = await service();
@@ -173,7 +174,7 @@ export const testStorageConnection = createServerFn({ method: "POST" })
   });
 
 export const sweepUploadSessions = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const svc = await service();

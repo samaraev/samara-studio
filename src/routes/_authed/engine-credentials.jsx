@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { requireOperatorRoute } from "@/lib/adminGuard";
+import { requireOwnerRoute } from "@/lib/adminGuard";
 import { Loader2, RefreshCw, ShieldAlert } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
 import CredentialStatusCard from "@/components/engine/CredentialStatusCard";
@@ -20,7 +20,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/engine-credentials")({
-  beforeLoad: requireOperatorRoute,
+  beforeLoad: requireOwnerRoute,
   head: () => ({ meta: [{ title: "Engine credentials — Samara Studio" }] }),
   component: EngineCredentialsPage,
 });

@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
-import { isOperator } from "@/lib/admin";
+import { isOwner } from "@/lib/admin";
 import { cn } from "@/lib/utils";
 
 export default function AppShell({ children, active }) {
@@ -34,7 +34,7 @@ export default function AppShell({ children, active }) {
     { key: "nav.preferences", to: "/preferences", icon: SlidersHorizontal },
     { key: "nav.jobs", to: "/jobs", icon: ListChecks },
     { key: "nav.billing", to: "/billing", icon: Coins },
-    ...(isOperator(user)
+    ...(isOwner(user)
       ? [
           { key: "nav.processing", to: "/processing", icon: Server },
           { key: "nav.engine", to: "/engine", icon: Cpu },

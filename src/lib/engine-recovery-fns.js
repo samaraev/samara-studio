@@ -6,16 +6,17 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
-import { requireOperator } from "@/lib/admin-middleware";
+import { requireOwner } from "@/lib/admin-middleware";
+import { isOwner } from "@/lib/admin";
 import { recoverAttempts } from "@/lib/engine/recovery.server";
 import { readSettings } from "@/lib/commerce/ledger.server";
 
 export const runEngineRecovery = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(z.object({ limit: z.number().int().min(1).max(50).optional() }).optional())
   .handler(async ({ data, context }) => {
-    if (context.user.role !== "admin") {
-      throw new Error("Only the workspace operator can run engine recovery.");
+    if (!isOwner(context.user)) {
+      throw new Error("Only the workspace owner can run engine recovery.");
     }
     const service = context.getBase44().asServiceRole;
     return recoverAttempts({

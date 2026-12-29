@@ -5,7 +5,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
-import { requireOperator } from "@/lib/admin-middleware";
+import { requireOwner } from "@/lib/admin-middleware";
+import { isOwner } from "@/lib/admin";
 import { accountState } from "@/lib/commerce/credits";
 import { summarizeLedger } from "@/lib/commerce/ledger";
 import { normalizeCode, planState } from "@/lib/commerce/pricing";
@@ -17,11 +18,11 @@ function asItems(page) {
 }
 
 function adminOnly(user) {
-  if (user?.role !== "admin") throw new Error("Only the workspace operator can do this.");
+  if (!isOwner(user)) throw new Error("Only the workspace owner can do this.");
 }
 
 export const getAdminCommerce = createServerFn({ method: "GET" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const service = context.getBase44().asServiceRole;
@@ -138,7 +139,7 @@ export const getAdminCommerce = createServerFn({ method: "GET" })
   });
 
 export const savePlatformSettings = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       currency: z.string().min(3).max(3).optional(),
@@ -188,7 +189,7 @@ export const savePlatformSettings = createServerFn({ method: "POST" })
   });
 
 export const savePricingPlan = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       code: z.string().min(2).max(40),
@@ -259,7 +260,7 @@ export const savePricingPlan = createServerFn({ method: "POST" })
   });
 
 export const savePromoCode = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       code: z.string().min(2).max(32),
@@ -299,7 +300,7 @@ export const savePromoCode = createServerFn({ method: "POST" })
   });
 
 export const grantTokens = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(
     z.object({
       userId: z.string().min(1),
@@ -343,7 +344,7 @@ export const grantTokens = createServerFn({ method: "POST" })
 // Test-mode settlement: no money moves, but the ledger, promo usage and referral reward follow the
 // same path a real payment will take, so the commercial system can be tested end to end.
 export const settleTestOrder = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(z.object({ orderId: z.string().min(1) }))
   .handler(async ({ data, context }) => {
     adminOnly(context.user);
@@ -447,7 +448,7 @@ export const settleTestOrder = createServerFn({ method: "POST" })
   });
 
 export const getInsights = createServerFn({ method: "GET" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const service = context.getBase44().asServiceRole;
@@ -529,7 +530,7 @@ export const getInsights = createServerFn({ method: "GET" })
   });
 
 export const listAuditLog = createServerFn({ method: "GET" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const service = context.getBase44().asServiceRole;
@@ -540,7 +541,7 @@ export const listAuditLog = createServerFn({ method: "GET" })
 // Reconcile every recent job: settle what completed, release what failed or was cancelled. Safe to
 // press repeatedly, because each movement is idempotent on the job's own ledger key.
 export const reconcileCredits = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .handler(async ({ context }) => {
     adminOnly(context.user);
     const service = context.getBase44().asServiceRole;
@@ -571,7 +572,7 @@ export const reconcileCredits = createServerFn({ method: "POST" })
 // An explicit operator refund for a job that was charged. One refund per job: the ledger key is
 // derived from the job id, so pressing it twice returns the first refund instead of paying twice.
 export const refundJobCredits = createServerFn({ method: "POST" })
-  .middleware([requireUser, requireOperator])
+  .middleware([requireUser, requireOwner])
   .validator(z.object({ jobId: z.string().min(1), note: z.string().max(240).optional() }))
   .handler(async ({ data, context }) => {
     adminOnly(context.user);

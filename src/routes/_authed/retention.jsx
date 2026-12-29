@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { requireOperatorRoute } from "@/lib/adminGuard";
+import { requireOwnerRoute } from "@/lib/adminGuard";
 import { toast } from "sonner";
 import { Archive, Loader2, ShieldAlert } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
@@ -12,7 +12,7 @@ import { formatBytes } from "@/lib/storage/limits";
 import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/retention")({
-  beforeLoad: requireOperatorRoute,
+  beforeLoad: requireOwnerRoute,
   head: () => ({ meta: [{ title: "Retention — Samara Studio" }] }),
   component: RetentionPage,
 });

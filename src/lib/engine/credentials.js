@@ -2,6 +2,8 @@
 // server runtime. This module never holds a secret: it derives a hint, a status and booleans, and
 // compares values in constant time. The token itself only ever exists in the caller's memory.
 
+import { isOwner } from "@/lib/admin";
+
 export const TOKEN_PREFIX = "smr_eng_";
 // 32 random bytes = 256 bits, well above the 128-bit floor for a machine credential.
 export const TOKEN_BYTES = 32;
@@ -67,7 +69,7 @@ export function secureCompare(left, right) {
 }
 
 export function isAdmin(user) {
-  return Boolean(user) && typeof user === "object" && user.role === "admin";
+  return isOwner(user);
 }
 
 // Every credential operation runs through this. A signed-in customer, an operator without the admin

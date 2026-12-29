@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { requireOperatorRoute } from "@/lib/adminGuard";
+import { requireOwnerRoute } from "@/lib/adminGuard";
 import { toast } from "sonner";
 import { Loader2, ShieldAlert } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
@@ -25,7 +25,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/commerce")({
-  beforeLoad: requireOperatorRoute,
+  beforeLoad: requireOwnerRoute,
   head: () => ({ meta: [{ title: "Commerce — Samara Studio" }] }),
   component: CommercePage,
 });
