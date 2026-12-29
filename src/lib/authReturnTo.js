@@ -13,6 +13,10 @@
 // loop. `/oauth/consent` is a legitimate destination and is not in this set.
 const AUTH_PAGES = new Set(["/login", "/register", "/forgot-password", "/reset-password"]);
 
+// Where a signed-in visitor lands when no destination was requested. The workspace, not the public
+// marketing homepage: someone who has just logged in wants their videos.
+export const DEFAULT_RETURN_TO = "/dashboard";
+
 export function safeReturnTo(search) {
   if (typeof window === "undefined") return "/";
   const params = new URLSearchParams(search ?? window.location.search);
@@ -34,7 +38,7 @@ export function sanitizeReturnTo(raw) {
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return "/";
     return path;
   } catch {
-    return "/";
+    return DEFAULT_RETURN_TO;
   }
 }
 
@@ -53,5 +57,5 @@ export function currentUrl() {
 
 // `search` for a <Link> to an auth page that should come back to `returnTo`.
 export function returnToSearch(returnTo) {
-  return returnTo && returnTo !== "/" ? { returnTo } : {};
+  return returnTo && returnTo !== DEFAULT_RETURN_TO ? { returnTo } : {};
 }

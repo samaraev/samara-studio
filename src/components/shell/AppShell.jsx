@@ -29,7 +29,7 @@ export default function AppShell({ children, active }) {
   // routes refuse a non-operator in beforeLoad and every admin server function refuses again.
   const nav = [
     { key: "nav.create", to: "/create", icon: Sparkles, primary: true },
-    { key: "nav.videos", to: "/", icon: Clapperboard },
+    { key: "nav.videos", to: "/dashboard", icon: Clapperboard },
     { key: "nav.jobs", to: "/jobs", icon: ListChecks },
     { key: "nav.billing", to: "/billing", icon: Coins },
     ...(isOwner(user)
@@ -53,7 +53,7 @@ export default function AppShell({ children, active }) {
           Sticky keeps it above the page, and the z-index sits above every page surface. */}
       <header className="sticky top-0 z-40 border-b hairline bg-[hsl(var(--surface-0))]/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:gap-x-5 sm:px-5">
-          <Link to="/" className="group order-1 flex shrink-0 items-baseline gap-2 sm:order-none">
+          <Link to="/dashboard" className="group order-1 flex shrink-0 items-baseline gap-2 sm:order-none">
             <span className="text-[15px] font-semibold tracking-[0.22em] text-foreground">
               SAMARA
             </span>

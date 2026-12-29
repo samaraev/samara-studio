@@ -46,6 +46,8 @@ export default {
   			border: 'hsl(var(--border))',
   			input: 'hsl(var(--input))',
   			ring: 'hsl(var(--ring))',
+  			paper: { DEFAULT: 'hsl(var(--paper))', soft: 'hsl(var(--paper-soft))', card: 'hsl(var(--paper-card))' },
+  			ink: { DEFAULT: 'hsl(var(--ink))', muted: 'hsl(var(--ink-muted))', line: 'hsl(var(--ink-line))' },
   			chart: {
   				'1': 'hsl(var(--chart-1))',
   				'2': 'hsl(var(--chart-2))',
@@ -66,6 +68,7 @@ export default {
   		},
   		fontFamily: {
   			heading: ['var(--font-heading)'],
+  			editorial: ['var(--font-editorial)'],
   			body: ['var(--font-body)'],
   			display: ['var(--font-display)'],
   			mono: ['var(--font-mono)']

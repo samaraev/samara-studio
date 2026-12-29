@@ -11,7 +11,7 @@ import { listWorkspace } from "@/lib/server-fns";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-export const Route = createFileRoute("/_authed/")({
+export const Route = createFileRoute("/_authed/dashboard")({
   head: () => ({ meta: [{ title: "Projects — Samara Studio" }] }),
   component: DashboardPage,
 });
@@ -50,7 +50,7 @@ function DashboardPage() {
   const renders = jobs.filter((job) => job.kind === "final_render" && job.status === "completed").length;
 
   return (
-    <AppShell active="/">
+    <AppShell active="/dashboard">
       <div className="rise">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>

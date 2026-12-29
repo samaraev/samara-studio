@@ -53,6 +53,15 @@
     --track-video: 220 22% 30%;
     --track-audio: 170 22% 26%;
     --track-text: 30 26% 32%;
+
+    /* Marketing surfaces: the public site pairs a dark hero with light editorial sections. */
+    --paper: 40 24% 98%;
+    --paper-soft: 36 18% 95%;
+    --paper-card: 0 0% 100%;
+    --ink: 240 8% 9%;
+    --ink-muted: 40 4% 42%;
+    --ink-line: 40 6% 89%;
+    --font-editorial: "Instrument Serif", "Iowan Old Style", Georgia, serif;
   }
 
   * {

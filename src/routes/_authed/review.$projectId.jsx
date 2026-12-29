@@ -133,7 +133,7 @@ function ReviewPage() {
       <AppShell active="/">
         <div className="py-20 text-center">
           <p className="text-[14px] font-medium">{t("project.detail.missing")}</p>
-          <Link to="/" className="mt-3 inline-block text-[12px] text-primary hover:underline">
+          <Link to="/dashboard" className="mt-3 inline-block text-[12px] text-primary hover:underline">
             {t("common.back")}
           </Link>
         </div>

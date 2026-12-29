@@ -144,7 +144,7 @@ function EditorPage() {
         <div>
           <p className="text-[14px] font-medium">{t("project.detail.missing")}</p>
           <p className="mt-1 text-[12px] text-muted-foreground">{t("project.detail.missingBody")}</p>
-          <Link to="/" className="mt-4 inline-block text-[12px] text-primary hover:underline">
+          <Link to="/dashboard" className="mt-4 inline-block text-[12px] text-primary hover:underline">
             {t("common.back")}
           </Link>
         </div>

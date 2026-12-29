@@ -160,7 +160,7 @@ function VideoPage() {
         <div className="py-20 text-center">
           <p className="text-[14px] font-medium">{t("project.detail.missing")}</p>
           <p className="mt-1 text-[12px] text-muted-foreground">{t("project.detail.missingBody")}</p>
-          <Link to="/" className="mt-4 inline-block text-[12px] text-primary hover:underline">
+          <Link to="/dashboard" className="mt-4 inline-block text-[12px] text-primary hover:underline">
             {t("common.back")}
           </Link>
         </div>
@@ -185,7 +185,7 @@ function VideoPage() {
   return (
     <AppShell active="/">
       <div className="rise">
-        <Link to="/" className="mb-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground">
+        <Link to="/dashboard" className="mb-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-3 w-3" /> {t("nav.videos")}
         </Link>
 
