@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, RefreshCw } from "lucide-react";
+import { KeyRound, Loader2, RefreshCw } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
 import AttemptsTable from "@/components/engine/AttemptsTable";
 import AttemptDetail from "@/components/engine/AttemptDetail";
@@ -85,9 +85,16 @@ function EnginePage() {
               {t("engine.subtitle")}
             </p>
           </div>
-          <Button size="sm" variant="secondary" className="gap-1.5" onClick={reload}>
-            <RefreshCw className="h-3.5 w-3.5" /> {t("common.refresh")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" className="gap-1.5" asChild>
+              <Link to="/engine-credentials">
+                <KeyRound className="h-3.5 w-3.5" /> {t("engineCred.title")}
+              </Link>
+            </Button>
+            <Button size="sm" variant="secondary" className="gap-1.5" onClick={reload}>
+              <RefreshCw className="h-3.5 w-3.5" /> {t("common.refresh")}
+            </Button>
+          </div>
         </div>
 
         {loading ? (

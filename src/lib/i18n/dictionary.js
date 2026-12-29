@@ -1,6 +1,8 @@
 // Central translation system. Every visible string in the app lives here.
 // Add a key once, then reference it with t("key") — never hardcode copy in components.
 
+import { engineCredentialsEn, engineCredentialsRu } from "@/lib/i18n/engine-credentials";
+
 export const LANGUAGES = [
   { code: "en", label: "English", short: "EN" },
   { code: "ru", label: "Русский", short: "RU" },
@@ -591,6 +593,8 @@ export const dictionary = {
     "preferences.subtitle": "Your defaults for every new video. Each project can still change them.",
     "preferences.saved": "Preferences saved",
     "preferences.note": "New videos start with these settings. The local machine uses them when it plans the cut.",
+
+    ...engineCredentialsEn,
   },
 
   ru: {
@@ -1177,6 +1181,8 @@ export const dictionary = {
     "preferences.subtitle": "Ваши значения по умолчанию для каждого нового видео. В проекте их можно изменить.",
     "preferences.saved": "Настройки сохранены",
     "preferences.note": "Новые видео начинаются с этих настроек. Локальная машина использует их при планировании монтажа.",
+
+    ...engineCredentialsRu,
   },
 };
 
