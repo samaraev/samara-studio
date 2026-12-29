@@ -4,9 +4,14 @@
 **Worker endpoint:** `POST https://samara-edit-flow.base44.app/api/public-routes/worker`
 **Machine:** Windows 11, RTX 5070 Ti Laptop 12 GB, 32 GB RAM, Rust worker at `C:\SamaraStudio`
 **Local engines:** whisper.cpp (CPU), Basalt on `http://127.0.0.1:8080/v1`, FFmpeg
-**Document version:** 4, 28 December 2026 (adds the direct-to-bucket storage plane)
+**Document version:** 5, 29 December 2026 (adds the full implementation specification, the diagnostic one-shot lifecycle and the terminal-state rules)
 
 No secret values appear in this document. Only secret names.
+
+**Contract source:** `src/routes/api/public-routes/worker.js`, `src/lib/worker/claim-queue.js` and
+`src/lib/worker/job-lifecycle.js`. Every rule below was read from that code. The claim rules are
+covered by `tests/worker-claim.test.js` and the terminal-state rules by
+`tests/worker-lifecycle.test.js`.
 
 ---
 
@@ -163,9 +168,13 @@ separate renew operation.
 ```
 
 - `status` must be one of the active statuses or it is ignored.
-- `progress` is clamped to 0–100.
+- `progress` is clamped to 0–100. Omitting the field counts as 0, so always send it.
 - If the job was cancelled, the response carries `"cancelled": true`. The worker must stop
   immediately, delete its files and call `cleanup`.
+- If the job already failed or completed, the response carries `"closed": true` and nothing is
+  written. Stop and clean up; the job will not run again.
+- A `progress` call on a finished job writes nothing, so it doubles as the only way to read a
+  job's current status: there is no separate status action.
 
 ### 3.5 `complete`
 Delivers the result. For `ai_edit` an EDL is mandatory; for `final_render` a file is expected; for
@@ -207,7 +216,13 @@ Diagnostic completion:
 ```
 
 Rules enforced by the server:
-- The call is idempotent. A repeat returns `alreadyCompleted: true` and changes nothing.
+- A repeat is safe only once the job is `completed`: it returns `alreadyCompleted: true` and
+  changes nothing.
+- Between `complete` and `cleanup` the job is `cleaning` or `uploading`, so a repeated `complete`
+  there would attach a second render asset and a second project version. Send `complete` once,
+  then `cleanup`. A diagnostic repeat is harmless because it writes no project records, but it is
+  still not a substitute for reading the job state.
+- A `failed` or `cancelled` job is refused with `409 job_closed` and is not modified.
 - Media ids the worker reports are re-resolved against the project's own `MediaAsset` records.
   Storage URIs, durations, dimensions and fps always come from the database, so a timeline can
   never point at a foreign file. Unknown ids are dropped.
@@ -220,7 +235,19 @@ Confirms the machine's temporary files are gone and releases the machine.
 { "action": "cleanup", "worker_id": "samara-win-01", "jobId": "6a1f..." }
 ```
 
-A cancelled job stays cancelled. Cleanup only records `cleaned_at` and frees the machine.
+Cleanup always frees the machine, but it only finishes a job that is still running. The outcome
+depends on the job's status:
+
+| Status on entry | What cleanup does |
+|---|---|
+| `queued`, `downloading`, `analysing`, `rendering`, `uploading`, `cleaning` | `completed`, `progress: 100`, `completed_at` kept, `cleaned_at` set, project `ready`, `jobs_completed` +1 |
+| `failed` | `cleaned_at` and a message only. Stays `failed`, project untouched, counter unchanged |
+| `cancelled` | `cleaned_at` and a message only. Stays `cancelled`, counter unchanged |
+| `completed` | Nothing written. Response carries `alreadyCompleted: true`, counter unchanged |
+
+**Cleanup is idempotent.** Repeating it releases the machine again but increments `jobs_completed`
+only on the call that actually completed the job. A failed job never becomes `completed` through
+cleanup, so `fail {retry:false}` followed by `cleanup` is a safe terminal sequence.
 
 ### 3.7 `fail`
 Reports a failure.
@@ -242,7 +269,11 @@ Reports a failure.
 - `retry` omitted or `true`: the job is requeued while `attempts < 3`.
 - `retry: false`: the job fails immediately. Use it for configuration problems (missing model,
   missing engine) that a retry cannot fix.
-- On final failure the project is marked `failed` so the customer sees it.
+- On final failure the project is marked `failed` so the customer sees it. A diagnostic has the
+  pseudo-project `diagnostic`, and that update is guarded, so nothing is marked.
+- A job that already finished is never touched: `completed` answers `alreadyCompleted: true`, and
+  `failed` or `cancelled` answers `closed: true`. Neither is requeued.
+- `attempts` was already incremented when the job was claimed, so the third claim is the last one.
 
 ### 3.8 `log`
 Pushes log lines without a state change.
@@ -350,6 +381,7 @@ then lets the job finish.
 | 403 | `{"error":"worker_not_authorised","message":"..."}` | `worker_id` ≠ `WORKER_ID` |
 | 403 | `{"error":"job_not_yours"}` | Storage action for a job claimed by another worker |
 | 409 | `{"error":"job_closed"}` | `output_session` for a completed or cancelled job |
+| 409 | `{"error":"job_closed","message":"This job is failed and accepts no result."}` | `complete` for a failed or cancelled job |
 | 413 | `{"error":"file_too_large","message":"The render is N MB. ..."}` | Legacy upload over 90 MB |
 | 413 | `{"error":"output_too_large"}` | Render above the configured maximum render size |
 | 422 | `{"error":"invalid_output_key"}` | Output key outside `renders/<projectId>/` |
@@ -454,10 +486,23 @@ Already delivered:
 Diagnostic: `{ "job": { ... "status": "cleaning", "result_transcript": "..." } }`
 
 ### 4.8 `cleanup` response
+A running job, now finished:
 ```json
 { "job": { "id": "6a1f...", "status": "completed", "progress": 100,
     "completed_at": "2026-12-28T19:21:00.000Z", "cleaned_at": "2026-12-28T19:21:04.000Z" },
   "worker": { "worker_id": "samara-win-01", "status": "idle", "jobs_completed": 13 } }
+```
+A failed job, cleaned up but still failed:
+```json
+{ "job": { "id": "6a1f...", "status": "failed", "error": "local_transcription_error: ...",
+    "cleaned_at": "2026-12-28T19:21:04.000Z" },
+  "worker": { "worker_id": "samara-win-01", "status": "idle", "jobs_completed": 12 } }
+```
+A repeat after the job was already finished:
+```json
+{ "job": { "id": "6a1f...", "status": "completed" },
+  "worker": { "worker_id": "samara-win-01", "status": "idle", "jobs_completed": 13 },
+  "alreadyCompleted": true }
 ```
 
 ### 4.9 `fail` response
@@ -653,6 +698,12 @@ Verified this audit:
   diagnostic queue answers `queue_empty`, that `final_render` cannot take a diagnostic, and that
   the unrestricted claim keeps priority-then-FIFO ordering.
 - The token gate runs before any data access: an unauthenticated POST returns 401 (observed).
+- The published build carries the `job_kind` validation: an authenticated claim with an invalid
+  `job_kind` returned `400 invalid_job_kind` on 29 December 2026. That check runs before reaping,
+  before the pause check and before any database access, so it proves the deployed claim code
+  without leasing a job.
+- Terminal-state and cleanup idempotency rules: twelve automated tests
+  (`node --test tests/worker-lifecycle.test.js`, all passing), alongside the six claim tests.
 - Both secrets exist in the app.
 - `WORKER_ID` is mandatory in code, and the multipart upload path requires the token (it does not
   pin `worker_id`; the token alone is enough there).
@@ -660,7 +711,8 @@ Verified this audit:
 Not verified, and not claimed anywhere:
 - Any authenticated request, from this environment or from the PC. The token value is a secret and
   was never available to the builder.
-- The published build containing this document's version of the endpoint.
+- The published build's behaviour for the other actions. Only the `job_kind` rejection is confirmed
+  live; the rest of this document is read from the source that build was made from.
 - The Rust engine's real CLI against the command templates.
 - The Basalt model id, context window and structured-output behaviour.
 - Timings for whisper.cpp, Basalt and FFmpeg on this hardware.
@@ -752,3 +804,120 @@ The worker-authenticated actions (`output_session`, `output_part`, `media_url` r
 exercised from the Windows machine, because they require the worker token. The mechanics they call
 were verified directly, and the delivery function was verified end to end, but the authenticated
 contract itself remains unproven until the machine runs one real job.
+
+---
+
+## 14. Terminal states (corrected 29 December 2026)
+
+A job that reached `completed`, `failed` or `cancelled` is final. Two defects made that untrue:
+
+1. `cleanup` treated every non-cancelled job as a success, so `fail {retry:false}` followed by
+   `cleanup` turned a failed job into `completed` and marked its project `ready`.
+2. Every `cleanup` call incremented the machine's `jobs_completed`, so repeating it inflated the
+   counter.
+
+Both are fixed in `src/lib/worker/job-lifecycle.js` and covered by `tests/worker-lifecycle.test.js`.
+
+| Action | Job status on entry | What the server does |
+|---|---|---|
+| `cleanup` | `queued`, `downloading`, `analysing`, `rendering`, `uploading`, `cleaning` | `completed`, `progress: 100`, `cleaned_at`, project `ready`, `jobs_completed` +1 |
+| `cleanup` | `failed` | `cleaned_at` and a message only. Stays `failed`, project untouched, counter unchanged |
+| `cleanup` | `cancelled` | `cleaned_at` and a message only. Stays `cancelled`, counter unchanged |
+| `cleanup` | `completed` | Nothing written, `alreadyCompleted: true`, counter unchanged |
+| `complete` | `completed` | Nothing written, `alreadyCompleted: true` |
+| `complete` | `failed`, `cancelled` | `409 job_closed`, nothing written |
+| `progress` | `cancelled` | `{ job, cancelled: true }`, nothing written, machine released |
+| `progress` | `failed`, `completed` | `{ job, closed: true }`, nothing written, machine released |
+| `fail` | `completed` | `{ job, alreadyCompleted: true }`, nothing written |
+| `fail` | `failed`, `cancelled` | `{ job, closed: true }`, nothing written |
+
+In every terminal case the machine is released (`status: idle`, `current_job_id` cleared), so a
+worker that has just discovered a closed job is free to claim the next one.
+
+**Safe terminal failure sequence:** `fail { retry: false }` then `cleanup`. The job ends `failed`,
+its project is marked `failed`, the counter does not move, and no later call can turn it into
+`completed`.
+
+## 15. Diagnostic one-shot lifecycle
+
+```text
+Rust worker                                    Backend                         Bucket
+    |                                             |                              |
+    |-- POST heartbeat -------------------------->|  creates/updates the machine |
+    |<-- 200 { paused, config, queue_depth } -----|  paused:true -> exit 0       |
+    |                                             |                              |
+    |-- POST claim { job_kind:"diagnostic" } ---->|  filter inside the query:    |
+    |                                             |  status=queued,              |
+    |                                             |  engine=production,          |
+    |                                             |  kind=diagnostic             |
+    |                                             |  then re-filter + priority,  |
+    |                                             |  then FIFO by created_date   |
+    |<-- 200 { job, payload.media[].url } --------|  signs a GET URL, 1 hour     |
+    |    or { job:null, reason:"queue_empty" }    |  no attempt is burned        |
+    |                                             |                              |
+    |-- GET media url (no worker token) --------------------------------------->|
+    |<--------------------------------------------- 200 audio bytes ------------|
+    |                                             |                              |
+    |-- POST progress {analysing, 20} ----------->|  lease renewed               |
+    |<-- 200 { job } -----------------------------|                              |
+    |                                             |                              |
+    |   whisper.cpp runs locally, no network      |                              |
+    |                                             |                              |
+    |-- POST complete { transcript, provenance } >|  status -> cleaning, 95      |
+    |<-- 200 { job.status:"cleaning" } -----------|  no project record created   |
+    |                                             |                              |
+    |-- POST cleanup { jobId } ------------------>|  status -> completed, 100    |
+    |<-- 200 { job, worker } ---------------------|  jobs_completed +1           |
+    |                                             |                              |
+    exit 0
+
+Failure path, at any step after the claim:
+
+    |-- POST fail { error, retry:false } -------->|  status -> failed            |
+    |<-- 200 { job.status:"failed" } -------------|                              |
+    |-- POST cleanup { jobId } ------------------>|  stays failed                |
+    |<-- 200 { job.status:"failed" } -------------|  counter unchanged           |
+    exit 1
+```
+
+## 16. Diagnostic failure states
+
+| Failure | Job state left behind | Correct worker behaviour | Final state |
+|---|---|---|---|
+| Source download fails: expired URL, 403, refused connection | `downloading`, lease running | Do not call `media_url` (it answers `media: []` for a diagnostic). Send `fail {retry:false}` then `cleanup` | `failed` |
+| Claim payload has `url: null` | `downloading`, lease running | Treat as a download failure, `fail {retry:false}` | `failed` |
+| Transcription fails: binary missing, model missing, non-zero exit | `analysing` | `fail {retry:false, error:"local_transcription_error: …"}` then `cleanup` | `failed` |
+| `complete` never arrives (timeout, connection reset) | `analysing` if it never arrived, `cleaning` if it arrived and only the reply was lost | Retry `complete` once. A diagnostic repeat writes no project records. If it still fails, `fail {retry:false}` then `cleanup` | `completed` if the retry landed, otherwise `failed` |
+| `complete` rejected `422 transcript_required` | unchanged, `analysing` | Fix the payload and resend, or `fail {retry:false}` | `completed` or `failed` |
+| `complete` rejected `409 job_closed` | already `failed` or `cancelled` | Stop and call `cleanup`; it keeps the terminal status | unchanged |
+| Operator cancels the job | `cancelled` | The next `progress` answers `{cancelled:true}`. Stop, delete the work directory, `cleanup` | `cancelled` |
+| Network interruption, worker returns inside the lease | unchanged, `claimed_at` unchanged | Send `progress` to renew the lease, then resume the step | unchanged |
+| Lease expires: 15 minutes without `progress` | still whatever it was | The next `poll` or `claim` requeues it while `attempts < 3`, otherwise fails it. Discard all local state: the job is no longer yours | `queued` or `failed` |
+| Worker process crashes and restarts | same as an expired lease | On start, `claim` only. Never resume a job you did not just claim | `queued` or `failed` |
+| The same diagnostic fails three times | `attempts` reaches 3 | Nothing further. The job is terminal | `failed` |
+
+`attempts` is incremented at claim, so a diagnostic that fails three times ends `failed` with
+`attempts: 3`. A failed diagnostic never marks a project failed: its `project_id` is the literal
+`diagnostic` and that update is guarded.
+
+## 17. Retry and idempotency guarantees
+
+| Action | Idempotent | Safe to retry after a timeout | Effect of a repeat |
+|---|---|---|---|
+| `heartbeat` | yes | yes | Moves `last_seen_at` |
+| `poll` | yes | yes | Reaps expired leases |
+| `claim` | no | no | Leases a second job; normally answers `worker_busy` or `queue_empty` |
+| `media_url` | yes | yes | None. A diagnostic answers `media: []` |
+| `output_session` | no | no | A second multipart upload and a second `UploadSession` record |
+| `output_part` | yes | yes | None |
+| `progress` | yes | yes | Renews the lease. A call without `progress` resets it to 0 |
+| `complete`, diagnostic | yes in effect | yes | Rewrites the transcript, returns to `cleaning`, creates no project records |
+| `complete`, production before `cleanup` | no | no | A second render asset and a second project version |
+| `complete` after `completed` | yes | yes | `alreadyCompleted: true` |
+| `cleanup` | yes | yes | Counter increments on the first call only |
+| `fail` | yes | yes | Terminal jobs are untouched |
+| `log` | yes | yes | Duplicate log rows |
+
+**Retry policy:** `attempts` is incremented at claim. `fail` requeues while `attempts < 3` unless
+`retry:false`. An expired lease requeues once per reap under the same limit. Three attempts maximum,
+then `failed`. Only `progress` renews the lease.

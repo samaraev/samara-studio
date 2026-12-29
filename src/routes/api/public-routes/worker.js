@@ -16,6 +16,7 @@ import { secrets } from "base44:runtime";
 import { samaraToFreecut } from "@/lib/edl/freecut";
 import { edlDurationFrames } from "@/lib/edl/samara";
 import { JOB_KINDS, claimFilter, normalizeJobKind, selectClaimCandidate } from "@/lib/worker/claim-queue";
+import { cleanupOutcome, completionRefusal, failBlock, progressBlock } from "@/lib/worker/job-lifecycle";
 import { mergeLimits } from "@/lib/storage/limits";
 
 const ACTIVE = ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"];
@@ -728,11 +729,12 @@ export const Route = createFileRoute("/api/public-routes/worker")({
         if (action === "progress") {
           if (!body?.jobId) return json({ error: "jobId_required" }, 400);
           const current = await base44.entities.RenderJob.get(body.jobId);
-          // Cancellation is final. A progress call must never revive a cancelled job, and the
-          // worker is told to stop so it can release the machine and delete its files.
-          if (current.status === "cancelled") {
+          // A finished job is final. A progress call must never revive a cancelled, failed or
+          // completed job, and the worker is told to stop so it can release the machine.
+          const blocked = progressBlock(current);
+          if (blocked) {
             await heartbeat(base44, workerId, { status: "idle", current_job_id: "", telemetry: telemetryOf(body) });
-            return json({ job: current, cancelled: true });
+            return json({ job: current, ...blocked });
           }
           const status = ACTIVE.includes(body?.status) ? body.status : undefined;
           const progress = Math.max(0, Math.min(100, num(body?.progress)));
@@ -754,8 +756,11 @@ export const Route = createFileRoute("/api/public-routes/worker")({
         if (action === "complete") {
           if (!body?.jobId) return json({ error: "jobId_required" }, 400);
           const job = await base44.entities.RenderJob.get(body.jobId);
-          if (job.status === "completed") {
-            return json({ job, alreadyCompleted: true });
+          // A closed job accepts no result, and a delivered one is not delivered twice.
+          const refusal = completionRefusal(job);
+          if (refusal?.alreadyCompleted) return json({ job, alreadyCompleted: true });
+          if (refusal?.error) {
+            return json({ error: "job_closed", message: `This job is ${job.status} and accepts no result.` }, 409);
           }
           // A diagnostic returns a transcript, never a timeline: it must not touch the project.
           if (job.kind === "diagnostic") {
@@ -963,26 +968,38 @@ export const Route = createFileRoute("/api/public-routes/worker")({
           if (!body?.jobId) return json({ error: "jobId_required" }, 400);
           const job = await base44.entities.RenderJob.get(body.jobId);
           const now = new Date().toISOString();
-          // A cancelled job stays cancelled: cleanup only releases the machine.
-          if (job.status === "cancelled") {
-            const cleared = await base44.entities.RenderJob.update(job.id, {
-              cleaned_at: now,
-              message: "Cancelled by the operator; temporary files cleaned.",
-            });
+          const outcome = cleanupOutcome(job);
+
+          // Cleanup always releases the machine, but it only finishes a job that is still
+          // running. A failed or cancelled job keeps its status, and a job that was already
+          // cleaned up is not counted a second time.
+          if (!outcome.changed) {
+            const settled =
+              outcome.status === "completed"
+                ? job
+                : await base44.entities.RenderJob.update(job.id, {
+                    cleaned_at: job.cleaned_at ?? now,
+                    message: outcome.message,
+                  });
             const released = await heartbeat(base44, workerId, {
               status: "idle",
               current_job_id: "",
               telemetry: telemetryOf(body),
             });
-            return json({ job: cleared, worker: released });
+            return json({
+              job: settled,
+              worker: released,
+              ...(outcome.alreadyCompleted ? { alreadyCompleted: true } : {}),
+            });
           }
+
           const updated = await base44.entities.RenderJob.update(job.id, {
             status: "completed",
             stage: "completed",
             progress: 100,
             completed_at: job.completed_at ?? now,
             cleaned_at: now,
-            message: "Temporary files cleaned and verified.",
+            message: outcome.message,
           });
           await base44.entities.Project.update(job.project_id, { status: "ready" }).catch(() => {});
           const workerAfter = await heartbeat(base44, workerId, {
@@ -1001,6 +1018,9 @@ export const Route = createFileRoute("/api/public-routes/worker")({
         if (action === "fail") {
           if (!body?.jobId) return json({ error: "jobId_required" }, 400);
           const job = await base44.entities.RenderJob.get(body.jobId);
+          // A finished job is final: a late failure report must not requeue or overwrite it.
+          const failRefusal = failBlock(job);
+          if (failRefusal) return json({ job, retryScheduled: false, ...failRefusal });
           const attempts = job.attempts ?? 0;
           const retryable = attempts < MAX_ATTEMPTS && body?.retry !== false;
           const error = String(body?.error ?? "Worker reported a failure").slice(0, 1000);

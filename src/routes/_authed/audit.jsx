@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, Info, ShieldCheck } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
+import WorkerContract from "@/components/audit/WorkerContract";
 import { Button } from "@/components/ui/button";
 import { AUDIT } from "@/content/preInstallAudit";
+import { WORKER_CONTRACT } from "@/content/workerContract";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -94,6 +96,8 @@ function AuditPage() {
             );
           })}
         </div>
+
+        <WorkerContract contract={WORKER_CONTRACT} lang={lang} />
       </div>
     </AppShell>
   );
