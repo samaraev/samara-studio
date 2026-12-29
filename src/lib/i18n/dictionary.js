@@ -3,6 +3,7 @@
 
 import { engineCredentialsEn, engineCredentialsRu } from "@/lib/i18n/engine-credentials";
 import { reviewEn, reviewRu } from "@/lib/i18n/review";
+import { createFlowEn, createFlowRu } from "@/lib/i18n/create-flow";
 
 export const LANGUAGES = [
   { code: "en", label: "English", short: "EN" },
@@ -607,6 +608,7 @@ export const dictionary = {
 
     ...engineCredentialsEn,
     ...reviewEn,
+    ...createFlowEn,
   },
 
   ru: {
@@ -1206,6 +1208,7 @@ export const dictionary = {
 
     ...engineCredentialsRu,
     ...reviewRu,
+    ...createFlowRu,
   },
 };
 

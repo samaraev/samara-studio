@@ -5,6 +5,8 @@ import { requireUser } from "@/lib/auth-middleware";
 import { requireOwner } from "@/lib/admin-middleware";
 import { isOwner } from "@/lib/admin";
 import { samaraToFreecut, freecutToSamara } from "@/lib/edl/freecut";
+import { normaliseSettings, settingsBrief, settingsSnapshot } from "@/lib/edit/settings";
+import { editSettingsSchema } from "@/lib/edit/settings-schema";
 import { accountState } from "@/lib/commerce/credits";
 import { ASPECT_PRESETS, createDemoEdl, createEmptyEdl, edlDurationFrames } from "@/lib/edl/samara";
 
@@ -182,11 +184,17 @@ export const createProject = createServerFn({ method: "POST" })
       content_type: z.enum(["social", "interview", "course", "event"]).optional(),
       language: z.enum(["en", "ru"]).default("en"),
       preset: z.string().max(40).optional(),
-      edit_settings: z.object({}).passthrough().optional(),
+      // Validated at creation too, so a project never starts life with a settings object the panel
+      // would refuse.
+      edit_settings: editSettingsSchema.optional(),
     }),
   )
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
+    const presetId = data.preset ?? "social";
+    const settings = data.edit_settings
+      ? normaliseSettings(data.edit_settings, { presetId })
+      : normaliseSettings({}, { presetId });
     const fps = 30;
     const name = (data.name || "").trim() || "Untitled project";
     const edl = createEmptyEdl({ name, aspectRatio: data.aspect_ratio, fps, mode: data.mode });
@@ -239,6 +247,114 @@ export const updateProject = createServerFn({ method: "POST" })
     const base44 = context.getBase44();
     await getOwnedProject(base44, data.projectId);
     return base44.entities.Project.update(data.projectId, data.patch);
+  });
+
+// The settings panel saves here. Every value is validated on the server and normalised, so a stored
+// project can never hold a preference the pipeline would silently ignore. A running job is never
+// changed: the customer is told to wait for it instead.
+export const saveEditSettings = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      projectId: z.string().min(1),
+      settings: editSettingsSchema,
+      preset: z.string().max(40).optional(),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const project = await getOwnedProject(base44, data.projectId);
+    const active = asItems(
+      await base44.entities.RenderJob.filter({ project_id: project.id }, { sort: "-created_date", limit: 5 }),
+    ).find((job) => ACTIVE_STATUSES.includes(job.status));
+    if (active) {
+      throw new Error("Processing is running. Settings can be changed when it finishes.");
+    }
+    const presetId = data.preset ?? project.preset ?? "social";
+    const settings = normaliseSettings(data.settings, { presetId });
+    const settingsVersion = (project.settings_version ?? 0) + 1;
+    const savedAt = new Date().toISOString();
+    await base44.entities.Project.update(project.id, {
+      preset: presetId,
+      edit_settings: settings,
+      aspect_ratio: settings.video.aspect,
+      width: ASPECT_PRESETS[settings.video.aspect].width,
+      height: ASPECT_PRESETS[settings.video.aspect].height,
+      ai_brief: settingsBrief(presetId, settings),
+      settings_version: settingsVersion,
+      settings_updated_at: savedAt,
+    });
+    return { settings, settings_version: settingsVersion, saved_at: savedAt };
+  });
+
+// What this video will cost, from the authoritative ledger. Nothing here reserves: the hold is
+// placed only when the job is queued.
+export const getEditQuote = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .validator(z.object({ projectId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    await getOwnedProject(context.getBase44(), data.projectId);
+    const service = context.getBase44().asServiceRole;
+    const commerce = await import("@/lib/commerce/ledger.server");
+    const { holdCredits } = await import("@/lib/commerce/cost-model");
+    const { isChargeable } = await import("@/lib/commerce/billing");
+    const settings = await commerce.readSettings(service);
+    const account = await commerce.accountFor(service, context.user.id, {
+      email: context.user.email,
+      currency: settings.currency,
+    });
+    const state = accountState(account);
+    const enforce = settings.enforce_token_balance === true;
+    const credits =
+      isChargeable("ai_edit") && enforce
+        ? holdCredits({ model: settings.cost_model, flatCredits: settings.tokens_per_video })
+        : 0;
+    return {
+      credits,
+      enforce,
+      balance: state.balance,
+      reserved: state.reserved,
+      available: state.available,
+      after: Math.max(0, state.available - credits),
+      short: Math.max(0, credits - state.available),
+      currency: settings.currency ?? "EUR",
+    };
+  });
+
+// The create flow's own read: the project, its latest AI edit and whether a review exists.
+export const getEditRun = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .validator(z.object({ projectId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    let project;
+    try {
+      project = await base44.entities.Project.get(data.projectId);
+    } catch (error) {
+      if (error?.status === 404) return null;
+      throw error;
+    }
+    if (!project) return null;
+    // Proposals are written by the processing machine, so they are read with the service role once
+    // the caller has been shown to own the project. Everything else stays on the caller's rules.
+    const service = context.getBase44().asServiceRole;
+    const [jobsPage, proposalPage, mediaCount, worker] = await Promise.all([
+      base44.entities.RenderJob.filter(
+        { project_id: project.id, kind: "ai_edit" },
+        { sort: "-created_date", limit: 3 },
+      ),
+      service.entities.EditProposal.filter({ project_id: project.id }, { sort: "-created_date", limit: 1 }),
+      base44.entities.MediaAsset.count({ project_id: project.id }),
+      readWorker(service),
+    ]);
+    const seen = worker?.last_seen_at ? new Date(worker.last_seen_at).getTime() : 0;
+    return {
+      project,
+      job: asItems(jobsPage)[0] ?? null,
+      proposal: asItems(proposalPage)[0] ?? null,
+      mediaCount,
+      workerOnline: Boolean(worker) && worker.paused !== true && Date.now() - seen < 90 * 1000,
+    };
   });
 
 export const saveTimeline = createServerFn({ method: "POST" })
@@ -447,6 +563,13 @@ export const queueRenderJob = createServerFn({ method: "POST" })
     }
 
     const brief = (data.brief ?? project.ai_brief ?? "").slice(0, 4000);
+    // The settings are frozen here, once. A later preference change never reaches this run, and the
+    // job keeps its own copy for historical review.
+    const presetId = project.preset ?? "social";
+    const snapshot = settingsSnapshot(project.edit_settings, {
+      presetId,
+      projectVersion: project.settings_version ?? 0,
+    });
     const job = await base44.entities.RenderJob.create({
       project_id: project.id,
       kind: data.kind,
@@ -457,6 +580,8 @@ export const queueRenderJob = createServerFn({ method: "POST" })
       provider: "local_windows",
       priority: isOwner(context.user) ? data.priority ?? 0 : 0,
       brief,
+      settings_snapshot: snapshot,
+      settings_version: snapshot.project_settings_version,
       message: data.kind === "ai_edit" ? "Waiting for the worker to pick up the analysis." : "Waiting for the worker to pick up the render.",
       payload: {
         projectId: project.id,

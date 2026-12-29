@@ -3,16 +3,17 @@ import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
-import EditSettings from "@/components/create/EditSettings";
+import PreferencePanel from "@/components/create/PreferencePanel";
 import { Button } from "@/components/ui/button";
-import { PRESETS, settingsForPreset } from "@/lib/edit/presets";
+import { defaultSettings, normaliseSettings } from "@/lib/edit/settings";
 import { base44 } from "@/api/base44Client";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
 
+// Account defaults: the starting point for a new video. Editing itself happens inside the create
+// flow, so this page is never a step a customer has to find.
 export const Route = createFileRoute("/_authed/preferences")({
-  head: () => ({ meta: [{ title: "Editing preferences — Samara Studio" }] }),
+  head: () => ({ meta: [{ title: "Editing defaults — Samara Studio" }] }),
   component: PreferencesPage,
 });
 
@@ -20,7 +21,7 @@ function PreferencesPage() {
   const { t } = useI18n();
   const { user, refresh } = useAuth();
   const [presetId, setPresetId] = useState("social");
-  const [settings, setSettings] = useState(() => settingsForPreset("social"));
+  const [settings, setSettings] = useState(() => defaultSettings("social"));
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -29,14 +30,14 @@ function PreferencesPage() {
     const stored = user?.editing_defaults;
     if (stored?.preset) {
       setPresetId(stored.preset);
-      setSettings(stored.settings ?? settingsForPreset(stored.preset));
+      setSettings(normaliseSettings(stored.settings ?? {}, { presetId: stored.preset }));
     }
     if (user) setLoaded(true);
   }, [user, loaded]);
 
   const choose = (id) => {
     setPresetId(id);
-    setSettings(settingsForPreset(id));
+    setSettings(defaultSettings(id));
   };
 
   const save = async () => {
@@ -58,29 +59,14 @@ function PreferencesPage() {
         <h1 className="text-[24px] font-semibold tracking-[-0.01em]">{t("preferences.title")}</h1>
         <p className="mt-1 max-w-xl text-[13px] leading-relaxed text-muted-foreground">{t("preferences.subtitle")}</p>
 
-        <div className="mt-6">
-          <p className="text-[12px] font-medium text-muted-foreground">{t("create.presetTitle")}</p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => choose(preset.id)}
-                className={cn(
-                  "rounded-full border px-3 py-1 text-[11.5px] transition-colors",
-                  presetId === preset.id
-                    ? "border-primary/70 bg-primary/10 text-foreground"
-                    : "border-[hsl(var(--border))] text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {t(preset.labelKey)}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <div className="mt-5">
-          <EditSettings settings={settings} onChange={setSettings} />
+          <PreferencePanel
+            presetId={presetId}
+            settings={settings}
+            onChange={setSettings}
+            onPreset={choose}
+            onReset={() => setSettings(defaultSettings(presetId))}
+          />
         </div>
 
         <Button className="mt-5 gap-1.5" onClick={save} disabled={busy}>

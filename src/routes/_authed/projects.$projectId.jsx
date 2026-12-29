@@ -20,6 +20,7 @@ import MediaUploader from "@/components/project/MediaUploader";
 import JobTimeline from "@/components/project/JobTimeline";
 import VersionList from "@/components/project/VersionList";
 import ProgressStages from "@/components/project/ProgressStages";
+import SettingsSummary from "@/components/create/SettingsSummary";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { deleteMedia, deleteProject, getProjectWorkspace, queueRenderJob } from "@/lib/server-fns";
@@ -78,6 +79,11 @@ function VideoPage() {
   const activeJob = jobs.find((job) => ACTIVE.includes(job.status));
   const hasActiveJob = Boolean(activeJob);
   const latestJob = jobs[0];
+  // The settings this run was started with. Read from the job's frozen snapshot, so changing a
+  // preference later never rewrites history.
+  const latestEditJob = jobs.find((job) => job.kind === "ai_edit") ?? null;
+  const runSettings = latestEditJob?.settings_snapshot?.settings ?? project?.edit_settings ?? null;
+  const runPreset = latestEditJob?.settings_snapshot?.preset ?? project?.preset ?? "social";
   const transcriptJob = jobs.find((job) => job.result_transcript);
 
   useEffect(() => {
@@ -407,6 +413,16 @@ function VideoPage() {
           </div>
 
           <aside className="space-y-5">
+            {runSettings ? (
+              <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-3">
+                <SettingsSummary
+                  presetId={runPreset}
+                  settings={runSettings}
+                  title={latestEditJob?.settings_snapshot ? t("flow.processing.settings") : t("flow.settings.title")}
+                />
+              </div>
+            ) : null}
+
             <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-3">
               <h2 className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                 {t("project.detail.jobs")}

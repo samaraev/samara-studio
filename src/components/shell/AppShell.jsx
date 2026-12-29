@@ -7,7 +7,6 @@ import {
   Server,
   ClipboardCheck,
   Sparkles,
-  SlidersHorizontal,
   HardDrive,
   Coins,
   Archive,
@@ -31,7 +30,6 @@ export default function AppShell({ children, active }) {
   const nav = [
     { key: "nav.create", to: "/create", icon: Sparkles, primary: true },
     { key: "nav.videos", to: "/", icon: Clapperboard },
-    { key: "nav.preferences", to: "/preferences", icon: SlidersHorizontal },
     { key: "nav.jobs", to: "/jobs", icon: ListChecks },
     { key: "nav.billing", to: "/billing", icon: Coins },
     ...(isOwner(user)

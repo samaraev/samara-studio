@@ -112,6 +112,12 @@
     "payload": {
       "type": "object"
     },
+    "settings_snapshot": {
+      "type": "object"
+    },
+    "settings_version": {
+      "type": "number"
+    },
     "result_uri": {
       "type": "string"
     },

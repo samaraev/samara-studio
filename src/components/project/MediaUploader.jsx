@@ -27,7 +27,9 @@ async function runPool(items, concurrency, worker) {
   await Promise.all(runners);
 }
 
-export default function MediaUploader({ projectId, onUploaded }) {
+// ensureProject lets the create flow create the project only when the first file is chosen.
+// onAsset reports each registered source, so the settings panel can appear the moment one is ready.
+export default function MediaUploader({ projectId, onUploaded, onAsset, ensureProject }) {
   const { t } = useI18n();
   const inputRef = useRef(null);
   const register = useServerFn(registerMedia);
@@ -66,6 +68,8 @@ export default function MediaUploader({ projectId, onUploaded }) {
       const id = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 6)}`;
       setQueue((previous) => [...previous, { id, name: file.name, size: file.size, stage: "probing", progress: 0 }]);
       try {
+        const targetProjectId = projectId ?? (await ensureProject?.(file));
+        if (!targetProjectId) throw new Error(t("project.new.failed"));
         const analysis = await analyseMedia(file, (stage) => update(id, { stage }));
 
         // Checked here as well as on the server, so a clip that breaks a rule is refused before
@@ -86,10 +90,11 @@ export default function MediaUploader({ projectId, onUploaded }) {
 
         update(id, { stage: "uploading" });
 
+        let asset = null;
         if (limits?.storageConfigured) {
           // Direct to the private bucket: no size ceiling from the app, real progress, resumable.
-          await uploadFileDirect({
-            projectId,
+          asset = await uploadFileDirect({
+            projectId: targetProjectId,
             file,
             probe: analysis,
             onStage: (stage) => update(id, { stage }),
@@ -103,9 +108,9 @@ export default function MediaUploader({ projectId, onUploaded }) {
             );
           }
           const { file_uri } = await base44.integrations.Core.UploadPrivateFile({ file });
-          await register({
+          asset = await register({
             data: {
-              projectId,
+              projectId: targetProjectId,
               name: file.name,
               kind: analysis.kind,
               file_uri,
@@ -124,6 +129,7 @@ export default function MediaUploader({ projectId, onUploaded }) {
 
         update(id, { stage: "done", progress: 100 });
         toast.success(t("toast.mediaAdded"));
+        if (asset) onAsset?.(asset);
       } catch (error) {
         update(id, { stage: "error", error: error?.message });
         toast.error(error?.message || t("toast.mediaFailed"));

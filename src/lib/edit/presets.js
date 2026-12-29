@@ -79,16 +79,5 @@ export function settingsForPreset(id) {
   return JSON.parse(JSON.stringify(presetById(id).settings));
 }
 
-// A one-line human brief the local model receives alongside the structured settings.
-export function describeSettings(preset, settings) {
-  const lines = [
-    `Preset: ${preset.id}`,
-    `Aspect: ${settings.video.aspect} at ${settings.video.resolution}`,
-    `Cutting: ${settings.video.cutting}, pacing ${settings.video.pacing}`,
-    `Captions: ${settings.captions.enabled ? `${settings.captions.style}, ${settings.captions.position}${settings.captions.dynamic ? ", word by word" : ""}${settings.captions.highlight ? ", highlight keywords" : ""}` : "off"}`,
-    `Audio: cleanup ${settings.audio.cleanup ? "on" : "off"}, voice enhance ${settings.audio.enhance ? "on" : "off"}, music ${settings.audio.music} at ${settings.audio.musicVolume}%`,
-    `Visuals: transitions ${settings.visual.transitions}, titles ${settings.visual.titles ? "on" : "off"}, callouts ${settings.visual.callouts ? "on" : "off"}, brand ${settings.visual.brandColor}`,
-  ];
-  if (settings.video.hook) lines.push("Open with a strong hook in the first two seconds.");
-  return lines.join("\n");
-}
+// The brief the planner reads lives in settings.js (settingsBrief), because it may only mention
+// options the pipeline actually honours.
