@@ -103,6 +103,8 @@ test("no role-based administrative check survives anywhere in the app", () => {
 test("every administrative route is gated before it renders", () => {
   assert.deepEqual(ADMIN_ROUTES, [
     "/commerce",
+    "/customers",
+    "/support-queue",
     "/engine",
     "/engine-credentials",
     "/processing",

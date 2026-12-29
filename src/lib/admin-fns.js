@@ -454,8 +454,17 @@ export const getInsights = createServerFn({ method: "GET" })
     const service = context.getBase44().asServiceRole;
     const ledger = await store();
 
-    const [usersPage, projectsPage, jobsPage, ordersPage, txPage, mediaUsage, redemptionsPage, referralsPage] =
-      await Promise.all([
+    const [
+      usersPage,
+      projectsPage,
+      jobsPage,
+      ordersPage,
+      txPage,
+      mediaUsage,
+      redemptionsPage,
+      referralsPage,
+      workersPage,
+    ] = await Promise.all([
         service.entities.User.list({ limit: 500 }),
         service.entities.Project.list({ sort: "-created_date", limit: 500 }),
         service.entities.RenderJob.list({ sort: "-created_date", limit: 500 }),
@@ -464,6 +473,7 @@ export const getInsights = createServerFn({ method: "GET" })
         service.entities.MediaAsset.aggregate({ query: {}, sum: ["size_bytes"] }),
         service.entities.PromoRedemption.list({ limit: 500 }),
         service.entities.Referral.list({ limit: 500 }),
+        service.entities.Worker.list({ sort: "-last_seen_at", limit: 5 }),
       ]);
 
     const users = asItems(usersPage);
@@ -473,6 +483,7 @@ export const getInsights = createServerFn({ method: "GET" })
     const transactions = asItems(txPage);
     const redemptions = asItems(redemptionsPage);
     const referrals = asItems(referralsPage);
+    const workers = asItems(workersPage);
 
     const now = Date.now();
     const monthAgo = now - 30 * 24 * 60 * 60 * 1000;
@@ -485,10 +496,25 @@ export const getInsights = createServerFn({ method: "GET" })
     const ledgerTotals = summarizeLedger(transactions);
     const mediaRow = mediaUsage?.rows?.[0] ?? {};
 
+    // "Active" is measured, not estimated: an account that created a project or a job in the window.
+    const activeOwners = new Set(
+      [...projects, ...jobs]
+        .filter((record) => record.created_date && new Date(record.created_date).getTime() >= monthAgo)
+        .map((record) => record.created_by_id)
+        .filter(Boolean),
+    );
+    const revenueByCurrency = paidOrders.reduce((map, order) => {
+      const code = order.currency ?? "EUR";
+      map[code] = (map[code] ?? 0) + Number(order.total_cents ?? 0);
+      return map;
+    }, {});
+
     return {
       customers: {
         total: users.length,
         new30: users.filter((user) => user.created_date && new Date(user.created_date).getTime() >= monthAgo).length,
+        active: activeOwners.size,
+        suspended: users.filter((user) => user.suspended === true).length,
         capped: users.length >= 500,
       },
       projects: {
@@ -504,6 +530,10 @@ export const getInsights = createServerFn({ method: "GET" })
         total: jobs.length,
         completed: jobs.filter((job) => job.status === "completed").length,
         failed: jobs.filter((job) => job.status === "failed").length,
+        queued: jobs.filter((job) => job.status === "queued").length,
+        running: jobs.filter((job) =>
+          ["downloading", "analysing", "rendering", "uploading", "cleaning"].includes(job.status),
+        ).length,
         active: jobs.filter((job) =>
           ["queued", "downloading", "analysing", "rendering", "uploading", "cleaning"].includes(job.status),
         ).length,
@@ -517,6 +547,12 @@ export const getInsights = createServerFn({ method: "GET" })
         paidOrders: paidOrders.length,
         tokensCredited: ledgerTotals.credited,
         tokensSpent: ledgerTotals.debited,
+        tokensReserved: transactions.reduce((sum, row) => sum + Number(row.reserved_delta ?? 0), 0),
+        tokensRefunded: transactions
+          .filter((row) => row.kind === "refund")
+          .reduce((sum, row) => sum + Number(row.tokens ?? 0), 0),
+        pendingOrders: orders.filter((order) => ["draft", "pending"].includes(order.status)).length,
+        revenueByCurrency,
         promoRedemptions: redemptions.filter((row) => row.status !== "rejected").length,
         referrals: referrals.length,
         referralsRewarded: referrals.filter((row) => row.status === "rewarded").length,
@@ -526,6 +562,25 @@ export const getInsights = createServerFn({ method: "GET" })
         files: Number(mediaRow.count ?? 0),
         bytes: Number(mediaRow.sum_size_bytes ?? 0),
       },
+      machines: workers.map((worker) => ({
+        name: worker.name ?? worker.worker_id ?? "Windows worker",
+        status: worker.paused ? "paused" : worker.status ?? "offline",
+        last_seen_at: worker.last_seen_at ?? null,
+        online: worker.last_seen_at
+          ? Date.now() - new Date(worker.last_seen_at).getTime() < 90 * 1000
+          : false,
+        worker_version: worker.worker_version ?? "",
+      })),
+      errors: jobs
+        .filter((job) => job.status === "failed")
+        .slice(0, 5)
+        .map((job) => ({
+          id: job.id,
+          project_id: job.project_id,
+          kind: job.kind,
+          error: job.error ?? "",
+          created_date: job.created_date,
+        })),
     };
   });
 

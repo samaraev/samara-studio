@@ -27,6 +27,7 @@ function publicProfile(user) {
     language: user?.language ?? "en",
     member_since: user?.created_date ?? null,
     account_closed: user?.account_closed === true,
+    suspended: user?.suspended === true,
     deletion_requested_at: user?.deletion_requested_at ?? null,
   };
 }

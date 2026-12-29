@@ -1,0 +1,51 @@
+{
+  "name": "SupportNote",
+  "type": "object",
+  "properties": {
+    "case_id": {
+      "type": "string"
+    },
+    "author_email": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "internal"
+      ],
+      "enumColors": [
+        "gray"
+      ],
+      "default": "internal"
+    }
+  },
+  "required": [
+    "case_id",
+    "body"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    }
+  }
+}

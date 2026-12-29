@@ -6,6 +6,7 @@ import { reviewEn, reviewRu } from "@/lib/i18n/review";
 import { createFlowEn, createFlowRu } from "@/lib/i18n/create-flow";
 import { marketingEn, marketingRu } from "@/lib/i18n/marketing";
 import { accountEn, accountRu } from "@/lib/i18n/account";
+import { supportEn, supportRu } from "@/lib/i18n/support";
 
 export const LANGUAGES = [
   { code: "en", label: "English", short: "EN" },
@@ -612,6 +613,7 @@ export const dictionary = {
     ...reviewEn,
     ...createFlowEn,
     ...accountEn,
+    ...supportEn,
     ...marketingEn,
   },
 
@@ -1214,6 +1216,7 @@ export const dictionary = {
     ...reviewRu,
     ...createFlowRu,
     ...accountRu,
+    ...supportRu,
     ...marketingRu,
   },
 };

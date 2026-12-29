@@ -4,6 +4,7 @@ import { secrets } from "base44:runtime";
 import { requireUser } from "@/lib/auth-middleware";
 import { requireOwner } from "@/lib/admin-middleware";
 import { isOwner } from "@/lib/admin";
+import { assertActive } from "@/lib/account/suspension";
 import { samaraToFreecut, freecutToSamara } from "@/lib/edl/freecut";
 import { normaliseSettings, settingsBrief, settingsSnapshot } from "@/lib/edit/settings";
 import { editSettingsSchema } from "@/lib/edit/settings-schema";
@@ -190,6 +191,7 @@ export const createProject = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data, context }) => {
+    assertActive(context.user);
     const base44 = context.getBase44();
     const presetId = data.preset ?? "social";
     const settings = data.edit_settings
@@ -427,6 +429,7 @@ export const registerMedia = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data, context }) => {
+    assertActive(context.user);
     const base44 = context.getBase44();
     const ownerProject = await getOwnedProject(base44, data.projectId);
     const asset = await base44.entities.MediaAsset.create({
@@ -505,6 +508,7 @@ export const queueRenderJob = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data, context }) => {
+    assertActive(context.user);
     const base44 = context.getBase44();
     const project = await getOwnedProject(base44, data.projectId);
     // Approval gates the final render. A proposal waiting for review blocks it, so an

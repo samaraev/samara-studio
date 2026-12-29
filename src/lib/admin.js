@@ -45,6 +45,8 @@ export function forbidden() {
 // Admin surfaces, in one place so a route and its tests cannot drift apart.
 export const ADMIN_ROUTES = [
   "/commerce",
+  "/customers",
+  "/support-queue",
   "/engine",
   "/engine-credentials",
   "/processing",

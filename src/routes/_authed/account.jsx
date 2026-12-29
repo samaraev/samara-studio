@@ -63,6 +63,14 @@ function AccountPage() {
               </div>
             )}
 
+            {data?.profile?.suspended && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/[0.06] p-4">
+                <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                  {t("account.suspendedNotice")}
+                </p>
+              </div>
+            )}
+
             <AccountProfile
               profile={data?.profile}
               owner={data?.owner}

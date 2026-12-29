@@ -15,6 +15,9 @@ import {
   Cpu,
   KeyRound,
   Settings,
+  Users,
+  LifeBuoy,
+  Inbox,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
@@ -35,7 +38,11 @@ export default function AppShell({ children, active }) {
     { key: "nav.billing", to: "/billing", icon: Coins },
     { key: "nav.account", to: "/account", icon: Settings },
     ...(isOwner(user)
+      ? [{ key: "nav.support", to: "/support-queue", icon: Inbox }]
+      : [{ key: "nav.support", to: "/support", icon: LifeBuoy }]),
+    ...(isOwner(user)
       ? [
+          { key: "nav.customers", to: "/customers", icon: Users },
           { key: "nav.processing", to: "/processing", icon: Server },
           { key: "nav.engine", to: "/engine", icon: Cpu },
           { key: "nav.engineCredentials", to: "/engine-credentials", icon: KeyRound },

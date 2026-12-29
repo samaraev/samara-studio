@@ -7,6 +7,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
+import { assertActive } from "@/lib/account/suspension";
 import { accountState } from "@/lib/commerce/credits";
 import {
   currencyForLang,
@@ -170,6 +171,7 @@ export const createTokenOrder = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data, context }) => {
+    assertActive(context.user);
     const service = context.getBase44().asServiceRole;
     const ledger = await store();
     // Currency comes from the site language, and the amount comes from the package record in that
