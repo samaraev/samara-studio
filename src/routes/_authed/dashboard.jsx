@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Coins, Loader2, Plus, Sparkles } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
 import ProjectCard from "@/components/dashboard/ProjectCard";
+import OnboardingPanel from "@/components/dashboard/OnboardingPanel";
 import WorkerCard from "@/components/dashboard/WorkerCard";
 import StatusBadge from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -150,18 +151,8 @@ function DashboardPage() {
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
               </div>
             ) : !data?.projects?.length ? (
-              <div className="mt-5 grid place-items-center rounded-lg border border-dashed hairline py-16 text-center">
-                <div>
-                  <p className="text-[13px] font-medium">{t("dashboard.empty.title")}</p>
-                  <p className="mx-auto mt-1 max-w-xs text-[11.5px] leading-relaxed text-muted-foreground">
-                    {t("dashboard.empty.body")}
-                  </p>
-                  <Button asChild size="sm" className="mt-4 gap-1.5">
-                    <Link to="/projects/new">
-                      <Plus className="h-3.5 w-3.5" /> {t("dashboard.empty.cta")}
-                    </Link>
-                  </Button>
-                </div>
+              <div className="mt-5">
+                <OnboardingPanel wallet={data?.wallet} />
               </div>
             ) : (
               <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

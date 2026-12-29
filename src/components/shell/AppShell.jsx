@@ -14,6 +14,7 @@ import {
   CreditCard,
   Cpu,
   KeyRound,
+  Settings,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
@@ -32,6 +33,7 @@ export default function AppShell({ children, active }) {
     { key: "nav.videos", to: "/dashboard", icon: Clapperboard },
     { key: "nav.jobs", to: "/jobs", icon: ListChecks },
     { key: "nav.billing", to: "/billing", icon: Coins },
+    { key: "nav.account", to: "/account", icon: Settings },
     ...(isOwner(user)
       ? [
           { key: "nav.processing", to: "/processing", icon: Server },
