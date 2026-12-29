@@ -467,6 +467,7 @@ export const dictionary = {
     "settings.brandColor": "Brand colour",
 
     "upload.limits": "Up to {file} per file · {total} per project · {count} files",
+    "upload.policy": "15 s to {minutes} min · up to {size} · {clips} clips · {short}p or higher",
     "upload.storageOff":
       "Private storage is not configured, so only small files can be uploaded. Add the storage secrets to enable large uploads.",
 
@@ -486,6 +487,7 @@ export const dictionary = {
     "delivery.createVideo": "Create my video",
     "delivery.ready": "Finished video",
     "delivery.download": "Download",
+    "delivery.retention": "Available to download until {date}",
     "delivery.working": "Your video is being produced",
     "delivery.workingBody": "The local machine is working on it. This page updates as each stage finishes.",
     "delivery.empty": "No video yet",
@@ -999,6 +1001,7 @@ export const dictionary = {
     "settings.brandColor": "Фирменный цвет",
 
     "upload.limits": "До {file} на файл · {total} на проект · {count} файлов",
+    "upload.policy": "от 15 с до {minutes} мин · до {size} · {clips} клипов · {short}p и выше",
     "upload.storageOff":
       "Приватное хранилище не настроено, поэтому доступны только небольшие файлы. Добавьте секреты хранилища для больших загрузок.",
 
@@ -1018,6 +1021,7 @@ export const dictionary = {
     "delivery.createVideo": "Создать видео",
     "delivery.ready": "Готовое видео",
     "delivery.download": "Скачать",
+    "delivery.retention": "Доступно для скачивания до {date}",
     "delivery.working": "Видео создаётся",
     "delivery.workingBody": "Локальная машина работает над ним. Страница обновляется по мере прохождения этапов.",
     "delivery.empty": "Видео пока нет",

@@ -8,10 +8,12 @@ import { getUploadLimits } from "@/lib/storage-fns";
 import { analyseMedia } from "@/lib/media/analysis";
 import { uploadFileDirect } from "@/lib/upload/direct-upload";
 import { formatBytes } from "@/lib/storage/limits";
+import { checkSource, sourcePolicy } from "@/lib/clips/requirements";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-const CONCURRENCY = 2;
+const POLICY = sourcePolicy();
+const CONCURRENCY = POLICY.maxConcurrentUploads;
 
 async function runPool(items, concurrency, worker) {
   let cursor = 0;
@@ -65,6 +67,23 @@ export default function MediaUploader({ projectId, onUploaded }) {
       setQueue((previous) => [...previous, { id, name: file.name, size: file.size, stage: "probing", progress: 0 }]);
       try {
         const analysis = await analyseMedia(file, (stage) => update(id, { stage }));
+
+        // Checked here as well as on the server, so a clip that breaks a rule is refused before
+        // it is uploaded rather than after the bytes have crossed the network.
+        const verdict = checkSource({
+          mime: file.type,
+          sizeBytes: file.size,
+          durationSeconds: analysis.duration,
+          width: analysis.width,
+          height: analysis.height,
+          kind: analysis.kind,
+        });
+        if (!verdict.ok) {
+          update(id, { stage: "error", error: verdict.message });
+          toast.error(verdict.message);
+          return;
+        }
+
         update(id, { stage: "uploading" });
 
         if (limits?.storageConfigured) {
@@ -148,6 +167,14 @@ export default function MediaUploader({ projectId, onUploaded }) {
             })}
           </span>
         ) : null}
+        <span className="text-[10px] text-muted-foreground/70 mono-num">
+          {t("upload.policy", {
+            size: POLICY.maxFileLabel,
+            minutes: POLICY.maxDurationMinutes,
+            clips: POLICY.maxClipsPerProject,
+            short: POLICY.minShortSide,
+          })}
+        </span>
       </button>
       <input
         ref={inputRef}

@@ -18,6 +18,7 @@ import {
   testConnection,
 } from "@/lib/storage/s3.server";
 import { DEFAULT_LIMITS, buildObjectKey, formatBytes, mergeLimits, validateUpload } from "@/lib/storage/limits";
+import { checkSource } from "@/lib/clips/requirements";
 
 function asItems(page) {
   return Array.isArray(page) ? page : page?.items ?? [];
@@ -93,6 +94,20 @@ export async function createUpload({ base44, service, data }) {
   if (!check.ok) {
     const error = new Error(check.message);
     error.code = check.error;
+    throw error;
+  }
+
+  // The customer clip policy sits on top of the operator's storage limits: a project holds ten
+  // sources and a source file is capped at 10 GB.
+  const clipCheck = checkSource({
+    mime: data.mime,
+    sizeBytes: data.size,
+    kind: data.mime.startsWith("audio") ? "audio" : "video",
+    clipsInProject: usage.files,
+  });
+  if (!clipCheck.ok) {
+    const error = new Error(clipCheck.message);
+    error.code = clipCheck.code;
     throw error;
   }
 
@@ -189,10 +204,33 @@ export async function finishUpload({ base44, service, data }) {
     );
   }
 
+  const kind = data.kind ?? (session.mime_type?.startsWith("audio") ? "audio" : "video");
+  const verdict = checkSource({
+    mime: session.mime_type,
+    sizeBytes: head.size,
+    durationSeconds: data.durationSeconds,
+    width: data.width,
+    height: data.height,
+    kind,
+  });
+  if (!verdict.ok) {
+    // The bytes already reached the bucket, so a refused source is removed again rather than left
+    // to occupy the customer's allowance. The session is closed with the reason.
+    await deleteObject(config, session.key).catch(() => false);
+    await base44.entities.UploadSession.update(session.id, {
+      status: "failed",
+      completed_at: new Date().toISOString(),
+      error: verdict.message,
+    });
+    const error = new Error(verdict.message);
+    error.code = verdict.code;
+    throw error;
+  }
+
   const asset = await base44.entities.MediaAsset.create({
     project_id: session.project_id,
     name: session.name,
-    kind: data.kind ?? (session.mime_type?.startsWith("audio") ? "audio" : "video"),
+    kind,
     file_uri: storageUri(session.key),
     storage_key: session.key,
     storage_provider: config.provider,
@@ -290,6 +328,31 @@ export async function outputUrl({ base44, service, data }) {
     expiresIn: Math.min(3600, limits.signed_url_seconds),
   });
   return { url, simulated: project.preview_is_simulated === true };
+}
+
+// A customer download resets the retention clock, but only when the object is really there: the
+// event is recorded after a HEAD against the bucket, so a stale project record cannot keep a
+// missing delivery alive for another 72 hours.
+export async function recordDeliveryDownload({ base44, data }) {
+  const project = await assertProject(base44, data.projectId);
+  if (!project.preview_uri) return { recorded: false, reason: "no_delivery" };
+
+  const key = keyFromUri(project.preview_uri);
+  if (!key) return { recorded: false, reason: "not_object_storage" };
+
+  const config = readStorageConfig();
+  if (!config.configured) return { recorded: false, reason: "storage_not_configured" };
+
+  const head = await headObject(config, key).catch(() => ({ exists: false }));
+  if (!head.exists) return { recorded: false, reason: "object_missing" };
+
+  const now = new Date().toISOString();
+  const downloadCount = Number(project.download_count ?? 0) + 1;
+  await base44.entities.Project.update(project.id, {
+    last_downloaded_at: now,
+    download_count: downloadCount,
+  });
+  return { recorded: true, at: now, downloadCount };
 }
 
 export async function storageOverview({ service }) {

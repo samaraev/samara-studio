@@ -123,6 +123,14 @@ export const signProjectOutput = createServerFn({ method: "POST" })
     });
   });
 
+export const recordDeliveryDownload = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ projectId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const svc = await service();
+    return svc.recordDeliveryDownload({ base44: context.getBase44(), data });
+  });
+
 export const getStorageOverview = createServerFn({ method: "GET" })
   .middleware([requireUser])
   .handler(async ({ context }) => {

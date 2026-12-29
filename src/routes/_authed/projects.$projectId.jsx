@@ -23,8 +23,9 @@ import ProgressStages from "@/components/project/ProgressStages";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { deleteMedia, deleteProject, getProjectWorkspace, queueRenderJob } from "@/lib/server-fns";
-import { signProjectOutput } from "@/lib/storage-fns";
+import { recordDeliveryDownload, signProjectOutput } from "@/lib/storage-fns";
 import { formatBytes } from "@/lib/storage/limits";
+import { retentionFor } from "@/lib/storage/retention";
 import { presetById } from "@/lib/edit/presets";
 import { formatDuration, useI18n } from "@/lib/i18n";
 
@@ -44,6 +45,7 @@ function VideoPage() {
   const removeMedia = useServerFn(deleteMedia);
   const removeProject = useServerFn(deleteProject);
   const signOutput = useServerFn(signProjectOutput);
+  const noteDownload = useServerFn(recordDeliveryDownload);
 
   const [workspace, setWorkspace] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -167,6 +169,12 @@ function VideoPage() {
     (worker?.last_seen_at ? Date.now() - new Date(worker.last_seen_at).getTime() < 90 * 1000 : false);
   const preset = project.preset ? presetById(project.preset) : null;
   const hasOutput = Boolean(project.preview_uri);
+  const retention = retentionFor({
+    previewUri: project.preview_uri,
+    jobStatus: latestJob?.status,
+    deliveredAt: latestJob?.completed_at || project.processing_completed_at || project.updated_date,
+    lastDownloadedAt: project.last_downloaded_at,
+  });
 
   return (
     <AppShell active="/">
@@ -241,6 +249,7 @@ function VideoPage() {
                       download
                       target="_blank"
                       rel="noreferrer"
+                      onClick={() => noteDownload({ data: { projectId } }).catch(() => {})}
                       className="flex items-center gap-1 text-[11px] text-primary hover:underline"
                     >
                       <Download className="h-3 w-3" /> {t("delivery.download")}
@@ -268,6 +277,17 @@ function VideoPage() {
                   </div>
                 </div>
               )}
+              {retention.deleteAfter ? (
+                <p className="mt-1.5 text-[10px] text-muted-foreground">
+                  {t("delivery.retention", {
+                    date: new Date(retention.deleteAfter).toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    }),
+                  })}
+                </p>
+              ) : null}
             </section>
 
             {activeJob ? <ProgressStages job={activeJob} workerOnline={workerOnline} /> : null}

@@ -130,6 +130,13 @@
     "version_count": {
       "type": "number"
     },
+    "last_downloaded_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "download_count": {
+      "type": "number"
+    },
     "processing_provider": {
       "type": "string",
       "enum": [
