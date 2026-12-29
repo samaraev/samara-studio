@@ -2,7 +2,7 @@
 // server runtime. This module never holds a secret: it derives a hint, a status and booleans, and
 // compares values in constant time. The token itself only ever exists in the caller's memory.
 
-import { isOwner } from "@/lib/admin";
+import { isOwner } from "../admin.js";
 
 export const TOKEN_PREFIX = "smr_eng_";
 // 32 random bytes = 256 bits, well above the 128-bit floor for a machine credential.

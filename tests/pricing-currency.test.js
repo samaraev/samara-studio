@@ -168,6 +168,14 @@ test("the plan schema keeps both currencies and stays admin-only", () => {
   for (const field of ["price_cents_rub", "price_cents_usd", "promo_price_cents_rub", "promo_price_cents_usd", "trial"]) {
     assert.match(schema, new RegExp(`"${field}"`), `${field} exists on the package`);
   }
-  assert.match(schema, /"read":\s*\{\s*"user_condition":\s*\{\s*"role":\s*"admin"/, "customers cannot read packages directly");
-  assert.match(schema, /"update":\s*\{\s*"user_condition":\s*\{\s*"role":\s*"admin"/, "customers cannot change a price");
+  assert.match(
+    schema,
+    /"read":\s*\{\s*"user_condition":\s*\{\s*"email":\s*"phil\.samaraev@gmail\.com"/,
+    "customers cannot read packages directly",
+  );
+  assert.match(
+    schema,
+    /"update":\s*\{\s*"user_condition":\s*\{\s*"email":\s*"phil\.samaraev@gmail\.com"/,
+    "customers cannot change a price",
+  );
 });

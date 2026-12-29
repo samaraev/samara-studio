@@ -85,11 +85,19 @@ test("constant-time comparison never exits early inside the loop", () => {
   assert.match(loop, /charCodeAt/);
 });
 
-test("only an administrator passes the credential guard", () => {
-  assert.equal(isAdmin({ role: "admin" }), true);
-  assert.equal(assertAdmin({ role: "admin", email: "owner@example.com" }), true);
+test("only the owner passes the credential guard", () => {
+  assert.equal(isAdmin({ role: "admin", email: "phil.samaraev@gmail.com" }), true);
+  assert.equal(assertAdmin({ role: "admin", email: "phil.samaraev@gmail.com" }), true);
 
-  for (const caller of [{ role: "user" }, { role: "" }, {}, null, undefined, "admin"]) {
+  for (const caller of [
+    { role: "admin", email: "another-admin@example.com" },
+    { role: "user" },
+    { role: "" },
+    {},
+    null,
+    undefined,
+    "admin",
+  ]) {
     assert.equal(isAdmin(caller), false);
     assert.throws(() => assertAdmin(caller), /administrator/);
     try {
@@ -242,10 +250,10 @@ test("the public view of a credential carries no secret", () => {
   assert.equal(credentialView(null), null);
 });
 
-test("every credential operation requires a signed-in administrator", () => {
+test("every credential operation requires a signed-in owner", () => {
   const fns = source("src/lib/engine-credentials-fns.js");
   const exports = fns.match(/export const \w+ = createServerFn/g) ?? [];
-  const guards = fns.match(/\.middleware\(\[requireUser, requireOperator\]\)/g) ?? [];
+  const guards = fns.match(/\.middleware\(\[requireUser, requireOwner\]\)/g) ?? [];
   const adminChecks = fns.match(/assertAdmin\(context\.user\)/g) ?? [];
 
   assert.equal(exports.length, 4);
@@ -280,10 +288,10 @@ test("the credential record cannot hold a token", () => {
   assert.equal(fields.includes("token"), false);
   assert.equal(fields.includes("secret"), false);
   assert.equal(fields.includes("fingerprint"), false);
-  assert.equal(schema.rls.read.user_condition.role, "admin");
-  assert.equal(schema.rls.create.user_condition.role, "admin");
-  assert.equal(schema.rls.update.user_condition.role, "admin");
-  assert.equal(schema.rls.delete.user_condition.role, "admin");
+  // The owner email is the only identity the record answers to.
+  for (const op of ["read", "create", "update", "delete"]) {
+    assert.equal(schema.rls[op].user_condition.email, "phil.samaraev@gmail.com", `${op} is owner-only`);
+  }
 });
 
 test("the server secret module never returns a value to a caller", () => {

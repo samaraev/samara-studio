@@ -305,7 +305,7 @@ test("R13. the sweep never writes a job, a project or a ledger row of its own", 
   assert.equal(/RenderJob\.(update|create|delete)/.test(route), false, "worker API v5 still owns the lifecycle");
 
   const operator = source("src/lib/engine-recovery-fns.js");
-  assert.match(operator, /role !== "admin"/);
+  assert.match(operator, /!isOwner\(context\.user\)/, "the manual sweep is owner-only");
   assert.match(operator, /recoverAttempts/);
 });
 
