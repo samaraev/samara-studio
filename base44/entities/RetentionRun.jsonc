@@ -1,0 +1,94 @@
+{
+  "name": "RetentionRun",
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "dry_run",
+        "delete"
+      ],
+      "enumColors": [
+        "blue",
+        "red"
+      ],
+      "default": "dry_run"
+    },
+    "actor_email": {
+      "type": "string"
+    },
+    "scanned": {
+      "type": "number",
+      "default": 0
+    },
+    "eligible": {
+      "type": "number",
+      "default": 0
+    },
+    "deleted": {
+      "type": "number",
+      "default": 0
+    },
+    "failed": {
+      "type": "number",
+      "default": 0
+    },
+    "freed_bytes": {
+      "type": "number",
+      "default": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "completed",
+        "failed",
+        "blocked"
+      ],
+      "enumColors": [
+        "green",
+        "red",
+        "yellow"
+      ],
+      "default": "completed"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finished_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "error": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "mode"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

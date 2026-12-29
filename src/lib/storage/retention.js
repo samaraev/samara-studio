@@ -30,7 +30,15 @@ const toTime = (value) => {
 
 // deliveredAt: when the finished file was produced (the job's completed_at, or the project's
 // processing timestamp). lastDownloadedAt: the last verified download, if there was one.
-export function retentionFor({ previewUri, jobStatus, deliveredAt, lastDownloadedAt, now = Date.now() } = {}) {
+export function retentionFor({
+  previewUri,
+  jobStatus,
+  deliveredAt,
+  lastDownloadedAt,
+  now = Date.now(),
+  undownloadedDays = UNDOWNLOADED_DAYS,
+  afterDownloadHours = AFTER_DOWNLOAD_HOURS,
+} = {}) {
   if (!previewUri) return { state: "keep", reason: "no_delivery", deleteAfter: null };
 
   if (ACTIVE_JOB_STATUSES.includes(jobStatus)) {
@@ -39,7 +47,7 @@ export function retentionFor({ previewUri, jobStatus, deliveredAt, lastDownloade
 
   const downloaded = toTime(lastDownloadedAt);
   if (downloaded) {
-    const deleteAfter = downloaded + AFTER_DOWNLOAD_HOURS * HOUR_MS;
+    const deleteAfter = downloaded + afterDownloadHours * HOUR_MS;
     return {
       state: now >= deleteAfter ? "expire" : "keep",
       reason: "downloaded",
@@ -50,7 +58,7 @@ export function retentionFor({ previewUri, jobStatus, deliveredAt, lastDownloade
   const delivered = toTime(deliveredAt);
   if (!delivered) return { state: "keep", reason: "unknown_delivery_time", deleteAfter: null };
 
-  const deleteAfter = delivered + UNDOWNLOADED_DAYS * DAY_MS;
+  const deleteAfter = delivered + undownloadedDays * DAY_MS;
   return {
     state: now >= deleteAfter ? "expire" : "keep",
     reason: "never_downloaded",

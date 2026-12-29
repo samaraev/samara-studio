@@ -1,0 +1,105 @@
+{
+  "name": "Order",
+  "type": "object",
+  "properties": {
+    "user_id": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "plan_code": {
+      "type": "string"
+    },
+    "plan_name": {
+      "type": "string"
+    },
+    "tokens": {
+      "type": "number"
+    },
+    "bonus_tokens": {
+      "type": "number",
+      "default": 0
+    },
+    "subtotal_cents": {
+      "type": "number"
+    },
+    "discount_cents": {
+      "type": "number",
+      "default": 0
+    },
+    "total_cents": {
+      "type": "number"
+    },
+    "currency": {
+      "type": "string",
+      "default": "EUR"
+    },
+    "promo_code": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "pending",
+        "paid",
+        "failed",
+        "cancelled"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "green",
+        "red",
+        "gray"
+      ],
+      "default": "pending"
+    },
+    "provider": {
+      "type": "string",
+      "default": "manual"
+    },
+    "provider_ref": {
+      "type": "string"
+    },
+    "test_mode": {
+      "type": "boolean",
+      "default": true
+    },
+    "paid_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "user_id",
+    "tokens",
+    "total_cents"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

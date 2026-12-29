@@ -402,6 +402,10 @@ export const dictionary = {
     "nav.videos": "My videos",
     "nav.preferences": "Editing preferences",
     "nav.storage": "Storage",
+    "nav.billing": "Tokens",
+    "nav.commerce": "Commerce",
+    "nav.retention": "Retention",
+    "nav.insights": "Business",
 
     "create.title": "Create a video",
     "create.subtitle": "Upload your footage, pick a style, and Samara builds the cut on your own machine. No timeline needed.",
@@ -936,6 +940,10 @@ export const dictionary = {
     "nav.videos": "Мои видео",
     "nav.preferences": "Настройки монтажа",
     "nav.storage": "Хранилище",
+    "nav.billing": "Токены",
+    "nav.commerce": "Коммерция",
+    "nav.retention": "Хранение",
+    "nav.insights": "Бизнес",
 
     "create.title": "Создать видео",
     "create.subtitle": "Загрузите материал, выберите стиль — Samara соберёт монтаж на вашей машине. Таймлайн не нужен.",

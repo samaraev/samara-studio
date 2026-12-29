@@ -1,0 +1,76 @@
+{
+  "name": "PricingPlan",
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string"
+    },
+    "name_en": {
+      "type": "string"
+    },
+    "name_ru": {
+      "type": "string"
+    },
+    "description_en": {
+      "type": "string"
+    },
+    "description_ru": {
+      "type": "string"
+    },
+    "tokens": {
+      "type": "number"
+    },
+    "price_cents": {
+      "type": "number"
+    },
+    "currency": {
+      "type": "string",
+      "default": "EUR"
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    },
+    "sort": {
+      "type": "number",
+      "default": 0
+    },
+    "badge_en": {
+      "type": "string"
+    },
+    "badge_ru": {
+      "type": "string"
+    },
+    "highlight": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "code",
+    "tokens",
+    "price_cents"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

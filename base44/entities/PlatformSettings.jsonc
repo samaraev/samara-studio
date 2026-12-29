@@ -1,0 +1,68 @@
+{
+  "name": "PlatformSettings",
+  "type": "object",
+  "properties": {
+    "currency": {
+      "type": "string",
+      "default": "EUR"
+    },
+    "tokens_per_video": {
+      "type": "number",
+      "default": 1
+    },
+    "enforce_token_balance": {
+      "type": "boolean",
+      "default": false
+    },
+    "referral_reward_tokens": {
+      "type": "number",
+      "default": 5
+    },
+    "referral_qualifying_tokens": {
+      "type": "number",
+      "default": 5
+    },
+    "new_customer_bonus_tokens": {
+      "type": "number",
+      "default": 0
+    },
+    "undownloaded_days": {
+      "type": "number",
+      "default": 14
+    },
+    "after_download_hours": {
+      "type": "number",
+      "default": 72
+    },
+    "deletion_enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

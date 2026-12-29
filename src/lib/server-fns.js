@@ -37,13 +37,36 @@ export const listWorkspace = createServerFn({ method: "GET" })
       readWorker(context.getBase44().asServiceRole),
     ]);
     const projects = asItems(projectsPage);
+    const jobs = asItems(jobsPage);
     const isAdmin = context.user.role === "admin";
+
+    // The wallet is read server-side so the dashboard never guesses a balance.
+    const commerce = await import("@/lib/commerce/ledger.server");
+    const service = context.getBase44().asServiceRole;
+    const settings = await commerce.readSettings(service);
+    const account = await commerce.accountFor(service, context.user.id, {
+      email: context.user.email,
+      currency: settings.currency,
+    });
+
     return {
       projects,
-      jobs: asItems(jobsPage),
+      jobs,
       worker: isAdmin ? workerRecord : workerSummary(workerRecord),
       isAdmin,
       projectNames: Object.fromEntries(projects.map((p) => [p.id, p.name])),
+      wallet: {
+        balance: account.balance ?? 0,
+        tokensPerVideo: settings.tokens_per_video ?? 1,
+        enforce: settings.enforce_token_balance === true,
+        currency: settings.currency ?? "EUR",
+      },
+      buckets: {
+        processing: projects.filter((project) => ["analysing", "rendering"].includes(project.status)).length,
+        delivered: projects.filter((project) => Boolean(project.preview_uri)).length,
+        failed: projects.filter((project) => project.status === "failed").length,
+        drafts: projects.filter((project) => project.status === "draft").length,
+      },
     };
   });
 
@@ -292,6 +315,27 @@ export const queueRenderJob = createServerFn({ method: "POST" })
       throw new Error("The worker has not cleaned the previous job's temporary files yet. Retry in a moment.");
     }
 
+    // Tokens are charged only when the operator has switched enforcement on, so an existing
+    // workspace keeps working unchanged until balances exist.
+    const commerce = await import("@/lib/commerce/ledger.server");
+    const service = context.getBase44().asServiceRole;
+    const settings = await commerce.readSettings(service);
+    const cost = Math.max(0, Number(settings.tokens_per_video ?? 1));
+    const chargeTokens = settings.enforce_token_balance === true && data.kind === "ai_edit" && cost > 0;
+    if (chargeTokens) {
+      const account = await commerce.accountFor(service, context.user.id, {
+        email: context.user.email,
+        currency: settings.currency,
+      });
+      if (!commerce.canAfford(account.balance, cost)) {
+        throw new Error(
+          `This video costs ${cost} ${cost === 1 ? "token" : "tokens"} and your balance is ${
+            account.balance ?? 0
+          }. Top up your balance to start the edit.`,
+        );
+      }
+    }
+
     const media = asItems(
       await base44.entities.MediaAsset.filter({ project_id: project.id }, { sort: "created_date", limit: 60 }),
     );
@@ -336,6 +380,28 @@ export const queueRenderJob = createServerFn({ method: "POST" })
         })),
       },
     });
+
+    if (chargeTokens) {
+      const charge = await commerce.postTransaction({
+        service,
+        userId: context.user.id,
+        kind: "spend",
+        tokens: cost,
+        note: `Video: ${project.name}`,
+        refType: "job",
+        refId: job.id,
+        idempotencyKey: `spend:job:${job.id}`,
+        actorEmail: context.user.email,
+      });
+      if (!charge.ok) {
+        await base44.entities.RenderJob.update(job.id, {
+          status: "failed",
+          error: "Token charge refused.",
+          message: "The balance changed before the edit started.",
+        });
+        throw new Error("Your token balance changed. Top up and try again.");
+      }
+    }
 
     if (brief && brief !== project.ai_brief) {
       await base44.entities.Project.update(project.id, { ai_brief: brief });

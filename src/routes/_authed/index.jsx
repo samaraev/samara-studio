@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Plus, Sparkles } from "lucide-react";
+import { Coins, Loader2, Plus, Sparkles } from "lucide-react";
 import AppShell from "@/components/shell/AppShell";
 import ProjectCard from "@/components/dashboard/ProjectCard";
 import WorkerCard from "@/components/dashboard/WorkerCard";
@@ -82,6 +82,18 @@ function DashboardPage() {
             {t("dashboard.stat.inProgress")}{" "}
             <span className="ml-1 text-[13px] font-medium text-foreground mono-num">{inProgress}</span>
           </span>
+          <span>
+            {lang === "ru" ? "Доставлено" : "Delivered"}{" "}
+            <span className="ml-1 text-[13px] font-medium text-foreground mono-num">
+              {data?.buckets?.delivered ?? 0}
+            </span>
+          </span>
+          <span>
+            {lang === "ru" ? "Ошибки" : "Failed"}{" "}
+            <span className="ml-1 text-[13px] font-medium text-foreground mono-num">
+              {data?.buckets?.failed ?? 0}
+            </span>
+          </span>
         </div>
 
         <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_280px]">
@@ -136,6 +148,26 @@ function DashboardPage() {
           </div>
 
           <aside className="space-y-4">
+            <div className="rounded-lg border border-primary/25 bg-primary/[0.06] p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-primary/90">
+                  {lang === "ru" ? "Токены" : "Tokens"}
+                </p>
+                <Coins className="h-3.5 w-3.5 text-primary" />
+              </div>
+              <p className="mt-1.5 text-[26px] font-semibold leading-none mono-num">
+                {data?.wallet?.balance ?? 0}
+              </p>
+              <p className="mt-1 text-[10.5px] text-muted-foreground">
+                {lang === "ru"
+                  ? `1 видео = ${data?.wallet?.tokensPerVideo ?? 1} токен`
+                  : `1 video = ${data?.wallet?.tokensPerVideo ?? 1} token`}
+              </p>
+              <Button asChild size="sm" variant="outline" className="mt-3 w-full gap-1.5">
+                <Link to="/billing">{lang === "ru" ? "Пополнить" : "Buy tokens"}</Link>
+              </Button>
+            </div>
+
             <WorkerCard worker={data?.worker} />
 
             <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">

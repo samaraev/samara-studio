@@ -1,0 +1,92 @@
+{
+  "name": "TokenTransaction",
+  "type": "object",
+  "properties": {
+    "user_id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "purchase",
+        "spend",
+        "refund",
+        "admin_credit",
+        "admin_debit",
+        "promo_bonus",
+        "referral_reward",
+        "signup_bonus"
+      ],
+      "enumColors": [
+        "green",
+        "yellow",
+        "blue",
+        "purple",
+        "red",
+        "pink",
+        "purple",
+        "blue"
+      ]
+    },
+    "tokens": {
+      "type": "number"
+    },
+    "balance_after": {
+      "type": "number"
+    },
+    "note": {
+      "type": "string"
+    },
+    "ref_type": {
+      "type": "string"
+    },
+    "ref_id": {
+      "type": "string"
+    },
+    "idempotency_key": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "posted",
+        "reversed"
+      ],
+      "enumColors": [
+        "green",
+        "red"
+      ],
+      "default": "posted"
+    },
+    "actor_email": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "user_id",
+    "kind",
+    "tokens"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

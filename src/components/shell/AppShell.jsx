@@ -9,6 +9,10 @@ import {
   Sparkles,
   SlidersHorizontal,
   HardDrive,
+  Coins,
+  Archive,
+  BarChart3,
+  CreditCard,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
@@ -24,10 +28,14 @@ export default function AppShell({ children, active }) {
     { key: "nav.videos", to: "/", icon: Clapperboard },
     { key: "nav.preferences", to: "/preferences", icon: SlidersHorizontal },
     { key: "nav.jobs", to: "/jobs", icon: ListChecks },
+    { key: "nav.billing", to: "/billing", icon: Coins },
     ...(user?.role === "admin"
       ? [
           { key: "nav.processing", to: "/processing", icon: Server },
           { key: "nav.storage", to: "/storage", icon: HardDrive },
+          { key: "nav.commerce", to: "/commerce", icon: CreditCard },
+          { key: "nav.retention", to: "/retention", icon: Archive },
+          { key: "nav.insights", to: "/insights", icon: BarChart3 },
           { key: "nav.audit", to: "/audit", icon: ClipboardCheck },
         ]
       : []),
