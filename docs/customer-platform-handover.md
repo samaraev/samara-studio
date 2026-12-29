@@ -1,173 +1,159 @@
 # Customer platform handover
 
-Last updated: 29 December 2026, commercial configuration phase.
+Last updated: 29 December 2026, phase 3 (local engine metering and integration contract).
 Application: https://samara-edit-flow.base44.app
 
 Production safety for this phase: worker `samara-win-01` stayed paused, job
 `6b32cb36072ae96e4784e085` stayed queued at attempts 0, project `test 1` was not touched, no job was
-created, claimed or processed, no customer media was uploaded or deleted, no payment provider was
-connected and no live payment or deletion was activated.
+created, claimed or processed, no media was uploaded or deleted, no payment provider was connected, no
+live billing was activated, no retention deletion ran, and worker API v5 authentication, claim logic
+and lifecycle state machine were not modified.
 
-Status labels: **implemented and tested** · **implemented, not exercised in a browser** ·
+Status labels: **implemented and tested** · **implemented, not exercised against a real engine** ·
 **simulated** · **pending**.
 
 ---
 
-## 1. What was inspected
+## 1. What this phase added
 
-The commercial modules written in the previous phase (`pricing.js`, `ledger.js`, `ledger.server.js`,
-`commerce-fns.js`, `admin-fns.js`), the four commercial entities, the customer billing page and its
-four components, the operator commerce page and its five components, the dashboard wallet card, the
-i18n dictionary, the job queue and cancellation server functions, and the worker API source
-(read only, never modified).
+1. A versioned telemetry contract (`samara.engine.telemetry/1`) with four value kinds, so a missing
+   number is never mistaken for a zero.
+2. An authenticated engine endpoint with four actions, which cannot claim, complete, fail or cancel a
+   job and cannot read customer data.
+3. Attempt storage (`ProcessingAttempt`, admin-only) with replay, ordering, restart and retry rules.
+4. Telemetry-driven cost calculation with a stored, auditable breakdown, while flat pricing stays the
+   default and no rate is configured.
+5. Customer phases derived from the job, with no invented percentages.
+6. An operator diagnostics screen at `/engine`.
+7. 49 new contract tests.
 
-## 2. What already worked before this phase
+## 2. Contract version and schema
 
-Authentication, projects, resumable multipart upload to Tigris with the source policy, job queueing
-with duplicate protection, live status, preview, signed download, versions, the timeline editor,
-storage and worker administration, retention dry runs, the audit page, and the first commercial
-skeleton: wallet, packages, orders, promo codes, referrals, audit log.
+Contract: `samara.engine.telemetry/1`, version `1`, only supported version.
 
-## 3. What changed in this phase
+Fields (30, each with a kind): identity (`job_id`, `project_id`, `attempt_id`, `engine_version`,
+`engine_id`), timing (`started_at`, `completed_at`), source (`source_duration_seconds`,
+`source_width`, `source_height`, `source_fps`, `audio_duration_seconds`), content
+(`speakers_detected`), workload (`analysis_seconds`, `transcription_seconds`, `vision_seconds`,
+`editorial_seconds`, `render_seconds`, `gpu_seconds`, `cpu_seconds`, `model_calls`), resources
+(`peak_vram_mb`, `peak_ram_mb`), models (`models[]`), output (`output_duration_seconds`,
+`output_width`, `output_height`, `output_fps`), outcome (`outcome`, `error_category`,
+`error_message`), retry (`attempt_number`, `max_attempts`, `previous_attempt_id`).
 
-- **Credits replace tokens for customers.** The unit, the wording, the navigation label, the
-  dashboard card and the billing page all say credits. AI token consumption is never exposed.
-- **Reserved credits.** A hold model: `balance`, `reserved`, `available`, `spent`, `refunded`.
-- **One billing event.** Credits are held when a job starts and taken only when processing completes.
-  Failure and cancellation release the hold; a charged job that fails is refunded once.
-- **Billing classification.** Only `ai_edit`, `final_render` and `rerender` are chargeable. Editing,
-  review, versions, uploads, downloads and diagnostics are free by construction.
-- **Configurable cost model.** Flat or usage-based, with rates, minimum and rounding, and a strict
-  measured-versus-estimated label.
-- **Full package configuration.** Promotional price and end date, availability window, visibility,
-  eligibility, credit validity, active flag.
-- **Promo limits enforced at settlement**, not only at order creation.
-- **Operator reporting** for promo redemptions and referral rewards, plus credit ledger totals and a
-  reconcile action.
-- **Payment provider interface** with a normaliser, replay key, amount check and documented
-  enablement steps. Still impossible to charge anything.
-- **Documentation**: `commercial-system.md` rewritten, `payment-provider-interface.md` added,
-  `remaining-work.md` rewritten.
+Kinds: `measured`, `estimated`, `unavailable`, `not_applicable`. Full table with accepted JSON paths in
+`docs/engine-telemetry-contract.md`.
+
+## 3. Files created
+
+| File | Purpose |
+|---|---|
+| `src/lib/engine/telemetry-contract.js` | Contract version, field specs, normalisation, completeness, fingerprint |
+| `src/lib/engine/attempts.js` | Disposition, replay, ordering, restart, retry chain, billing view |
+| `src/lib/engine/cost-breakdown.js` | Telemetry to auditable cost, snapshot, completeness wording |
+| `src/lib/engine/job-phases.js` | Customer phases and reported-percentage rule |
+| `src/lib/engine-fns.js` | Operator reads: overview and attempt detail |
+| `src/routes/api/public-routes/engine.js` | Engine endpoint: `contract`, `attempt`, `status`, `ack` |
+| `src/routes/_authed/engine.jsx` | Operator diagnostics screen |
+| `src/components/engine/AttemptsTable.jsx` | Attempt list with completeness, cost, billing |
+| `src/components/engine/AttemptDetail.jsx` | One attempt: telemetry, cost breakdown, billing, models, errors |
+| `base44/entities/ProcessingAttempt.jsonc` | Attempt storage, admin-only RLS |
+| `tests/engine-telemetry.test.js` | 14 contract tests |
+| `tests/engine-attempts.test.js` | 15 ordering and replay tests |
+| `tests/engine-cost.test.js` | 12 cost tests |
+| `tests/engine-lifecycle.test.js` | 8 lifecycle and phase tests |
+| `docs/engine-telemetry-contract.md`, `docs/engine-integration.md`, `docs/processing-cost-model.md`, `docs/billing-lifecycle.md` | Documentation |
 
 ## 4. Files modified
 
-Added: `src/lib/commerce/credits.js`, `billing.js`, `cost-model.js`, `reconcile.server.js`;
-`src/lib/payments/provider.js`, `provider.server.js`; `src/components/admin/CreditsSummary.jsx`,
-`ReportsPanel.jsx`; `tests/credits-reservation.test.js`, `billing-classification.test.js`,
-`cost-model.test.js`, `plan-availability.test.js`, `payment-provider.test.js`,
-`commercial-lifecycle.test.js`; `docs/payment-provider-interface.md`.
+- `src/lib/commerce/cost-model.js`: transcription, vision and editorial rates; `output_multiplier`.
+  Defaults keep every existing figure identical.
+- `src/components/project/ProgressStages.jsx`: phases instead of the old stage list; percentage only
+  when the machine reported one; explicit failed/cancelled state.
+- `src/components/shell/AppShell.jsx`: engine link for operators.
+- `src/lib/i18n/dictionary.js`: phase labels, engine labels, in English and Russian.
+- `docs/commercial-system.md`, `docs/remaining-work.md`: this phase's additions.
 
-Rewritten: `src/lib/commerce/ledger.server.js`, `src/components/billing/BalanceCard.jsx`,
-`PlanGrid.jsx`, `LedgerTable.jsx`, `src/components/admin/PlanEditor.jsx`, `SettingsForm.jsx`.
+## 5. Security decisions
 
-Edited: `src/lib/commerce/ledger.js`, `pricing.js`, `commerce-fns.js`, `admin-fns.js`,
-`src/lib/server-fns.js`, `src/routes/_authed/billing.jsx`, `commerce.jsx`, `index.jsx`,
-`src/lib/i18n/dictionary.js`, `docs/commercial-system.md`, `docs/remaining-work.md`.
+- **A second machine credential, not the worker's.** `ENGINE_TOKEN` is separate from `WORKER_TOKEN`, so
+  telemetry access can be revoked without touching the job lifecycle. Optional `ENGINE_ID` pins it.
+- **Constant-time token comparison.** A wrong token cannot be discovered by timing it.
+- **No customer data on the engine surface.** The endpoint returns attempt summaries and job status
+  only. It never returns project names, media, transcripts, balances or emails.
+- **Telemetry cannot change a job.** No status, stage, progress or completion is written by this route;
+  lifecycle stays with worker API v5.
+- **Money never moves from a report.** Billing calls the same reconciliation used everywhere else, which
+  reads the job and its ledger, so a replayed report cannot settle twice.
+- **Admin-only storage.** `ProcessingAttempt` is admin-only at the database level; customers cannot read
+  attempts even for their own project.
+- **Bounded storage.** Models capped at 12, strings truncated, no media, no blobs, no transcripts.
+- **Secrets stay server-side.** No secret is returned in a response, written to a log or printed in a
+  document; the docs name the secrets but never contain values.
 
-## 5. Entities changed
-
-| Entity | Change |
-|---|---|
-| `TokenAccount` | added `reserved`, `lifetime_refunded` |
-| `TokenTransaction` | added `reserved_delta`, `reserved_after`, `available_after`; kinds `reserve`, `release`, `adjustment` |
-| `PricingPlan` | added `promo_price_cents`, `promo_ends_at`, `available_from`, `available_until`, `visibility`, `eligibility`, `credit_valid_days` |
-| `PlatformSettings` | added `cost_model`, `refund_failed_jobs`, `refund_cancelled_jobs`, `allow_negative_balance` |
-
-No field was removed, no record was migrated, and all ten commercial entities were round-tripped
-with a create and delete of a synthetic record, which was cleaned up.
-
-## 6. Backend functions changed
-
-- `queueRenderJob`: places a credit hold instead of charging up front; refuses a job when the
-  available credits are short.
-- `cancelRenderJob`: releases the hold immediately.
-- `getProjectWorkspace`: reconciles terminal jobs, and only those, so a poll writes nothing while a
-  job runs.
-- `getBillingOverview`: returns credits (available, reserved, spent, refunded), packages filtered and
-  priced by `planState`, and the payment readiness status.
-- `createTokenOrder` / `validatePromoCode`: honour availability, promotional price and eligibility.
-- `grantTokens`: goes through the adjustment path, which respects the negative-balance policy.
-- `settleTestOrder`: re-checks promo usage limits at settlement.
-- `getAdminCommerce`: adds credit totals, promo and referral reporting, payment status and a
-  reconcile pass.
-- New: `reconcileCredits`, `refundJobCredits`.
-- Untouched: every worker API action, the claim filter, the lease, the lifecycle state machine, the
-  diagnostic flow, storage administration, retention deletion gates.
-
-## 7. Tests performed and exact results
+## 6. Tests and exact results
 
 ```
 node --test tests/*.test.js
-tests 160   pass 160   fail 0
-npm run build
-vite build completed, exit 0
+tests 209   pass 209   fail 0
 ```
 
-New this phase: `credits-reservation` 16, `billing-classification` 18, `cost-model` 11,
-`plan-availability` 12, `payment-provider` 11, `commercial-lifecycle` 18 — 86 tests.
-Previously existing 74 tests still pass unchanged.
+New this phase: `engine-telemetry` 14, `engine-attempts` 15, `engine-cost` 12, `engine-lifecycle` 8 —
+49 tests. The previous 160 still pass.
 
-Entity round trip: `TokenAccount` with `reserved`, a `reserve` row with `reserved_delta`, a `spend`
-row with a negative reserved delta, a `PricingPlan` with promotional and availability fields, and a
-`PlatformSettings` with `cost_model` — all accepted and deleted.
+Scenarios covered: valid telemetry, missing fields, duplicate reports, out-of-order reports, replayed
+reports, invalid job identifiers, unsupported contract versions, failed processing, cancelled
+processing, partial processing, engine restart, retry after failure, hold-once, settle-once,
+release-on-failure, release-on-cancel, refund-once, free operations never charged, and phase mapping
+without invented percentages.
 
-**Not tested:** any signed-in browser flow of the new screens, any real job hold or settlement, any
-payment. The worker is paused, so no job can carry a hold in production.
+Entity round trip: a synthetic `ProcessingAttempt` was created with telemetry, values, models,
+completeness, cost and billing, read back, and deleted. No record remains.
 
-## 8. Security issues found and handled
+Endpoint check: `POST /api/public-routes/engine` with `{"action":"contract"}` returned
+`503 {"error":"engine_token_not_configured"}` — the route is live and correctly refuses until the
+secret exists.
 
-- Holds could have been placed for customers who never opted into charging. Fixed: reconciliation
-  refuses to hold or settle while `enforce_token_balance` is off, but still releases or refunds an
-  outstanding hold, so switching enforcement off never strands credits.
-- Polling would have written on every tick. Fixed: only terminal jobs are examined.
-- Promo limits could be exceeded between order creation and settlement. Fixed: re-checked at
-  settlement, with the redemption marked rejected instead of the limit being passed.
-- A refund could have been paid twice. Fixed: the refund key is derived from the job id.
-- Remaining, low impact: no atomic multi-row posting, no rate limits on commerce functions, no
-  uniqueness constraint on promo usage or one referral per invited customer.
+Build: `npm run build` completed with exit 0.
 
-## 9. Local engine requirements
+## 7. Compatibility issues
 
-Unchanged from the previous phase, and now with a consumer: the engine should report
-`source_duration_seconds`, `analysis_seconds`, `model_calls`, `gpu_seconds`, `render_seconds`,
-`output_duration_seconds` and `completed` in the job's `provenance.usage`. The cost model already
-reads that shape and labels anything incomplete as an estimate. The incremental re-render contract,
-hook line, edit report, caption styling acknowledgement and speaker-aware reframing are still
-required for the editor features.
+- None with worker API v5: it was read, never edited, and the engine route duplicates none of it.
+- `cost-model.js` gained three optional rates and a multiplier, all neutral by default; existing
+  commercial tests pass unchanged, so current figures are identical.
+- `ProgressStages` no longer exports the old stage list, only `stageIndex`, which it keeps.
+- The engine must send `engine_id` when `ENGINE_ID` is configured, otherwise requests are refused
+  `403`. This is intentional pinning, and it is documented.
 
-## 10. Payment provider requirements
+## 8. Implemented versus simulated
 
-A connected provider with business verification, a webhook signing secret, one adapter implementing
-`createCheckout`, `verifyWebhook` and `parseEvent`, a public webhook route, settlement on the event
-with key `event:<eventId>` and `order:<orderId>`, and refunds as reverse ledger entries. Ten steps
-are listed in `docs/payment-provider-interface.md`.
+**Implemented and tested:** contract normalisation and kinds, completeness, fingerprinting, replay and
+ordering rules, restart detection, cost arithmetic and breakdown, snapshot storage, phase mapping,
+entity schema, route authentication guard, build.
 
-## 11. Remaining incomplete features
+**Implemented, not exercised against a real engine:** the `attempt` write path end to end, settlement
+triggered by a real completed job, the operator screen with real attempts, the `status` and `ack`
+actions.
 
-Live payments and checkout, credit expiry enforcement, subscriptions, scheduled reconciliation,
-email notifications, the finished-clip editor, the approval flow, per-customer rate limits, the two
-concurrency constraints, and removal of the legacy upload fallback. See `docs/remaining-work.md`.
+**Simulated:** the whole billing lifecycle in tests, against a ledger built from the same pure rules.
 
-## 12. Features requiring owner approval
+**Pending:** the engine's Rust client, `ENGINE_TOKEN` being set, one real job with telemetry, agreed
+stage vocabulary, scheduled reconciliation, usage pricing.
 
-Package prices and credit allowances, credits per video, whether to charge at all
-(`enforce_token_balance`), the refund policy for failed and cancelled jobs, whether credits should
-expire, the payment provider, and the retention windows and live deletion. None were guessed.
+## 9. Remaining integration work
 
-## 13. Recommended next phase
+1. Set `ENGINE_TOKEN` (and `ENGINE_ID` if the engine is a distinct identity) and put the same values in
+   `C:\SamaraStudio-v1`.
+2. Implement the `attempt` call in the Rust client per `docs/engine-telemetry-contract.md`.
+3. Agree the stage vocabulary (`transcribing`, `planning`, `rendering`, `verifying`) so customer phases
+   read correctly.
+4. Run one real job with the worker unpaused by the owner, then a second customer for isolation.
+5. Collect attempts, compare measured figures against the flat price, and only then decide on usage
+   pricing.
+6. Add scheduled reconciliation if settlement on view load proves too late.
 
-1. Enter the real packages and prices, then switch charging on in a test workspace with a granted
-   balance and run one real job to see a hold settle.
-2. Connect a payment provider and implement one adapter plus its webhook, keeping test settlement
-   for sandbox runs.
-3. Agree the engine's usage report and the incremental re-render contract, then build the
-   finished-clip editor and the approval flow on real capabilities.
+## 10. Needs an owner decision
 
-## Status summary
-
-- **Implemented and tested:** credit arithmetic, billing classification, cost model, package
-  availability, provider contract, simulated lifecycle, all entity schemas, build.
-- **Implemented, not exercised in a browser:** every new screen, the reconciliation calls, the hold
-  in job creation, promo settlement guard, operator reporting.
-- **Simulated:** order settlement and the whole commercial lifecycle.
-- **Pending:** payments, credit expiry, subscriptions, scheduled reconciliation, email, the editor.
+- The `ENGINE_TOKEN` value and whether to pin with `ENGINE_ID`.
+- When the production worker may be unpaused for the first real telemetry run.
+- Whether pricing stays flat or moves to usage, and the rates if it moves.
+- Package prices, credit allowances, refund policy and whether credits expire (unchanged from phase 2).

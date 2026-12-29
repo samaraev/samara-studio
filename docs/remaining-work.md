@@ -65,3 +65,23 @@ Status labels: **done and tested** · **built, not exercised in a browser** · *
 - **Whether credit expiry should exist at all**, and over what period.
 - **The payment provider** and the currency and tax settings.
 - **Retention windows and live deletion**, which remain off.
+
+## Engine telemetry (phase 3)
+
+Implemented in Base44: contract v1, normalisation and kinds, attempt storage, replay and ordering
+rules, telemetry-driven cost breakdown, the authenticated engine endpoint, the operator diagnostics
+screen, customer phases, and 49 contract tests.
+
+Still needed, in order:
+
+1. **`ENGINE_TOKEN` (and optionally `ENGINE_ID`) must be set** in app secrets and in the engine
+   config. Until then the endpoint answers `503 engine_token_not_configured`.
+2. **The Rust client must send `attempt` reports.** The field names are fixed by
+   `docs/engine-telemetry-contract.md`; the endpoint is live and validated.
+3. **One real job end to end**, with telemetry, then a second customer to prove isolation. The
+   production worker remains paused for this phase.
+4. **Agree the engine's stage vocabulary** so customer phases map cleanly.
+5. **Then, and only then, consider usage pricing**: compare measured figures against the flat price on
+   collected history before changing `cost_model.mode`.
+6. **Scheduled reconciliation**, still absent: settlement happens on job creation, cancellation, view
+   load and the operator action.

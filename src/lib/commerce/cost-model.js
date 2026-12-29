@@ -31,10 +31,16 @@ export const DEFAULT_COST_MODEL = {
   flat_credits: 1,
   per_source_minute: 0,
   per_analysis_minute: 0,
+  per_transcription_minute: 0,
+  per_vision_minute: 0,
+  per_editorial_minute: 0,
   per_gpu_minute: 0,
   per_render_minute: 0,
   per_output_minute: 0,
   per_model_call: 0,
+  // Output characteristics: a multiplier on the workload total, not a separate price. 1 means the
+  // output shape is not priced, which is the current behaviour.
+  output_multiplier: 1,
   minimum_credits: 1,
   rounding: "ceil",
 };
@@ -42,6 +48,9 @@ export const DEFAULT_COST_MODEL = {
 const UNITS = [
   { unit: "source_minute", field: "source_duration_seconds", rate: "per_source_minute", divisor: 60 },
   { unit: "analysis_minute", field: "analysis_seconds", rate: "per_analysis_minute", divisor: 60 },
+  { unit: "transcription_minute", field: "transcription_seconds", rate: "per_transcription_minute", divisor: 60 },
+  { unit: "vision_minute", field: "vision_seconds", rate: "per_vision_minute", divisor: 60 },
+  { unit: "editorial_minute", field: "editorial_seconds", rate: "per_editorial_minute", divisor: 60 },
   { unit: "gpu_minute", field: "gpu_seconds", rate: "per_gpu_minute", divisor: 60 },
   { unit: "render_minute", field: "render_seconds", rate: "per_render_minute", divisor: 60 },
   { unit: "output_minute", field: "output_duration_seconds", rate: "per_output_minute", divisor: 60 },
@@ -85,6 +94,7 @@ export function estimateCredits({ usage, model, flatCredits } = {}) {
       credits,
       basis: "flat",
       breakdown: [{ unit: "operation", quantity: 1, rate: credits, credits }],
+      multiplier: 1,
       missing: [],
       note: "A fixed price per operation. Not a measurement of workload.",
     };
@@ -109,13 +119,16 @@ export function estimateCredits({ usage, model, flatCredits } = {}) {
     });
   }
 
+  const multiplier = Number(config.output_multiplier);
+  const applied = Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1;
   const minimum = Math.max(0, Math.trunc(Number(config.minimum_credits ?? 0)));
-  const credits = Math.max(minimum, roundUp(raw, config.rounding));
+  const credits = Math.max(minimum, roundUp(raw * applied, config.rounding));
 
   return {
     credits,
     basis: completeness.complete ? "measured" : "estimated",
     breakdown,
+    multiplier: applied,
     missing: completeness.missing,
     note: completeness.complete
       ? "Derived from the workload the engine reported for a completed job."

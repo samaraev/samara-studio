@@ -13,6 +13,7 @@ import {
   Archive,
   BarChart3,
   CreditCard,
+  Cpu,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useI18n } from "@/lib/i18n";
@@ -32,6 +33,7 @@ export default function AppShell({ children, active }) {
     ...(user?.role === "admin"
       ? [
           { key: "nav.processing", to: "/processing", icon: Server },
+          { key: "nav.engine", to: "/engine", icon: Cpu },
           { key: "nav.storage", to: "/storage", icon: HardDrive },
           { key: "nav.commerce", to: "/commerce", icon: CreditCard },
           { key: "nav.retention", to: "/retention", icon: Archive },

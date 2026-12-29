@@ -1,44 +1,19 @@
-import { Check, Circle, Loader2 } from "lucide-react";
+import { Check, Circle, Loader2, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { PHASE_LABEL_KEYS, PROGRESS_PHASES, jobPhase, phaseIndex, reportedPercent } from "@/lib/engine/job-phases";
 
-const STAGES = [
-  "delivery.stage.upload",
-  "delivery.stage.analyse",
-  "delivery.stage.transcribe",
-  "delivery.stage.understand",
-  "delivery.stage.select",
-  "delivery.stage.build",
-  "delivery.stage.effects",
-  "delivery.stage.render",
-  "delivery.stage.prepare",
-];
-
-// Which stage the worker is on, from the stage and status it actually reported. A stage is
-// never shown as done unless the worker has moved past it.
+// Kept for callers that only need the position in the checklist.
 export function stageIndex(job) {
-  if (!job) return -1;
-  if (job.status === "queued") return -1;
-  if (job.status === "completed") return STAGES.length;
-  if (job.status === "cleaning") return STAGES.length - 1;
-  const stage = String(job.stage || "");
-  if (stage.includes("download")) return 1;
-  if (stage.includes("audio") || stage.includes("transcribe")) return 2;
-  if (stage.includes("analysis")) return 3;
-  if (stage.includes("plan")) return 4;
-  if (stage.includes("edl")) return 5;
-  if (stage.includes("render")) return 6;
-  if (stage.includes("upload")) return 7;
-  if (job.status === "analysing") return 3;
-  if (job.status === "rendering") return 6;
-  if (job.status === "uploading") return 7;
-  if (job.status === "downloading") return 1;
-  return 0;
+  return phaseIndex(job);
 }
 
 export default function ProgressStages({ job, workerOnline }) {
   const { t } = useI18n();
-  const current = stageIndex(job);
+  const phase = jobPhase(job);
+  const current = phase.index;
+  const percent = reportedPercent(job);
+  const closed = job?.status === "failed" || job?.status === "cancelled";
 
   return (
     <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">
@@ -46,7 +21,10 @@ export default function ProgressStages({ job, workerOnline }) {
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
           {t("delivery.progress")}
         </p>
-        <span className="text-[10.5px] text-muted-foreground mono-num">{job?.progress ?? 0}%</span>
+        {/* Only the machine's own number, and only once it has reported one. */}
+        {percent !== null ? (
+          <span className="text-[10.5px] text-muted-foreground mono-num">{percent}%</span>
+        ) : null}
       </div>
 
       {job?.status === "queued" ? (
@@ -55,33 +33,49 @@ export default function ProgressStages({ job, workerOnline }) {
         </p>
       ) : null}
 
-      <ol className="mt-3 space-y-1.5">
-        {STAGES.map((key, index) => {
-          const done = current > index;
-          const active = current === index;
-          return (
-            <li key={key} className="flex items-center gap-2 text-[11.5px]">
-              {done ? (
-                <Check className="h-3 w-3 shrink-0 text-emerald-400" />
-              ) : active ? (
-                <Loader2 className="h-3 w-3 shrink-0 animate-spin text-primary" />
-              ) : (
-                <Circle className="h-2.5 w-2.5 shrink-0 text-white/20" />
-              )}
-              <span
-                className={cn(
-                  done ? "text-foreground/70" : active ? "text-foreground" : "text-muted-foreground/70",
+      {closed ? (
+        <div className="mt-3 flex items-start gap-2 rounded-md border hairline bg-[hsl(var(--surface-2))] p-2.5">
+          <X className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", job.status === "failed" ? "text-red-400" : "text-muted-foreground")} />
+          <div className="min-w-0">
+            <p className="text-[11.5px] font-medium">{t(phase.key)}</p>
+            {job?.error || job?.message ? (
+              <p className="mt-0.5 break-words text-[10.5px] leading-relaxed text-muted-foreground">
+                {job.error || job.message}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <ol className="mt-3 space-y-1.5">
+          {PROGRESS_PHASES.map((id, index) => {
+            const done = current > index;
+            const active = current === index;
+            return (
+              <li key={id} className="flex items-center gap-2 text-[11.5px]">
+                {done ? (
+                  <Check className="h-3 w-3 shrink-0 text-emerald-400" />
+                ) : active ? (
+                  <Loader2 className="h-3 w-3 shrink-0 animate-spin text-primary" />
+                ) : (
+                  <Circle className="h-2.5 w-2.5 shrink-0 text-white/20" />
                 )}
-              >
-                {t(key)}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
+                <span
+                  className={cn(
+                    done ? "text-foreground/70" : active ? "text-foreground" : "text-muted-foreground/70",
+                  )}
+                >
+                  {t(PHASE_LABEL_KEYS[id])}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
 
-      {job?.message ? (
-        <p className="mt-3 border-t hairline pt-2 text-[10.5px] leading-relaxed text-muted-foreground">{job.message}</p>
+      {job?.message && !closed ? (
+        <p className="mt-3 border-t hairline pt-2 text-[10.5px] leading-relaxed text-muted-foreground">
+          {job.message}
+        </p>
       ) : null}
     </div>
   );

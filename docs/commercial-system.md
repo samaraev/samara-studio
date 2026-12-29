@@ -227,3 +227,22 @@ Exact enablement steps are in `docs/payment-provider-interface.md`.
 - Subscriptions.
 - Automatic scheduled reconciliation (it is event-driven and manual today).
 - Atomic multi-row posting (platform limitation, documented).
+
+## 11. Engine telemetry and future usage pricing
+
+A processing attempt can now be priced from what the engine measured, not only from a flat price:
+
+- `src/lib/engine/telemetry-contract.js` defines contract version 1 and the four value kinds
+  (`measured`, `estimated`, `unavailable`, `not_applicable`). A value the engine did not send is never
+  turned into a number.
+- `src/lib/engine/cost-breakdown.js` turns a report into a figure with the breakdown, the rules that
+  fired and the missing fields, so an operator can explain it.
+- `src/lib/engine/attempts.js` decides which report wins when one is replayed, late or contradictory.
+- Attempts are stored in `ProcessingAttempt` (admin-only) and shown at `/engine`.
+
+Behaviour is unchanged for customers: `mode: "flat"` is still the default, no rates were entered, no
+prices were seeded and `enforce_token_balance` is off. A usage figure can never exceed the hold, and
+incomplete telemetry is labelled `estimated` or `reserved`, never `measured`.
+
+Documents: `docs/engine-telemetry-contract.md`, `docs/engine-integration.md`,
+`docs/processing-cost-model.md`, `docs/billing-lifecycle.md`.

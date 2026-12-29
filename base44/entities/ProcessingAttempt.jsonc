@@ -1,0 +1,141 @@
+{
+  "name": "ProcessingAttempt",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "type": "string"
+    },
+    "project_id": {
+      "type": "string"
+    },
+    "attempt_id": {
+      "type": "string"
+    },
+    "attempt_number": {
+      "type": "number"
+    },
+    "contract_version": {
+      "type": "number"
+    },
+    "contract": {
+      "type": "string"
+    },
+    "engine_version": {
+      "type": "string"
+    },
+    "engine_id": {
+      "type": "string"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "completed",
+        "failed",
+        "cancelled",
+        "partial"
+      ],
+      "enumColors": [
+        "green",
+        "red",
+        "gray",
+        "yellow"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "accepted",
+        "superseded",
+        "rejected"
+      ],
+      "enumColors": [
+        "green",
+        "yellow",
+        "red"
+      ],
+      "default": "accepted"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "error_category": {
+      "type": "string"
+    },
+    "error_message": {
+      "type": "string"
+    },
+    "telemetry": {
+      "type": "object"
+    },
+    "values": {
+      "type": "object"
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "completeness": {
+      "type": "object"
+    },
+    "cost": {
+      "type": "object"
+    },
+    "billing": {
+      "type": "object"
+    },
+    "fingerprint": {
+      "type": "string"
+    },
+    "duplicate_count": {
+      "type": "number",
+      "default": 0
+    },
+    "previous_attempt_id": {
+      "type": "string"
+    },
+    "restart_detected": {
+      "type": "boolean",
+      "default": false
+    },
+    "received_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "job_id",
+    "attempt_id"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
