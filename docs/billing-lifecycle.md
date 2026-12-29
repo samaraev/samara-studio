@@ -96,12 +96,13 @@ Covered by tests (`tests/engine-lifecycle.test.js`, `tests/credits-reservation.t
 pure rules against a simulated ledger: hold once, settle once, release on failure, release on cancel,
 refund once, partial never charged, free operations never charged, retries and replays harmless.
 
-**Settlement gate.** A job marked `completed` by the worker is not proof of a delivered video. The
-engine's own outcome decides: `complete` (outcome `completed` with a measured output duration) is the
-only disposition that settles. `partial`, `interrupted`, `failed` and `unverified` (completed with no
-reported output) release the hold instead, so a partial run costs nothing even when the worker marked
-the job completed. A job that already settled is never revisited: reconciliation returns
-`already_charged`, so a later report cannot refund or re-charge it.
+**Settlement gate.** A job marked `completed` by the worker is not proof of a delivered video. Two
+independent checks decide: the engine's own outcome (`complete` requires outcome `completed` with a
+measured output duration) and the output evidence (an object storage confirms, plus the engine's own
+post-render probe of that file). `partial`, `interrupted`, `failed` and `unverified` all release the
+hold instead, so a partial run costs nothing even when the worker marked the job completed. A job that
+already settled is never revisited: reconciliation returns `already_charged`, so a later report cannot
+refund or re-charge it.
 
 **Not verified end to end:** an actual hold and settlement on a real job. The production worker is
 paused and no job was created, claimed or processed, so no real ledger row was produced by this phase.
@@ -109,8 +110,37 @@ paused and no job was created, claimed or processed, so no real ledger row was p
 ## 8. Known limits
 
 - No atomic multi-row posting: a crash between two postings is corrected by rerunning reconciliation,
-  which is safe because of the keys, not because of a transaction.
+  which is safe because of the keys, not because of a transaction. See §9 for how that rerun happens.
 - Holds are capped by the configured amount; usage pricing can never exceed them.
 - Credit expiry exists as configuration but is not enforced at runtime.
-- Reconciliation is event-driven (job creation, cancellation, a customer or operator opening a view)
-  plus manual from the operator screen. There is no scheduler.
+- Reconciliation is event-driven (job creation, cancellation, a customer or operator opening a view,
+  the operator's recovery sweep on the processing screen) plus manual from the operator screen. There
+  is no scheduler, so a crash on a machine nobody opens again is repaired when someone next looks.
+
+## 9. Crash recovery
+
+The billing window is three steps: write the attempt record, reconcile the job, write the billing back
+to the attempt. A process that dies between them leaves an accepted attempt nobody finished, and a hold
+that may or may not have moved. `src/lib/engine/recovery.js` (pure) plans the repair and
+`recovery.server.js` performs it.
+
+The repair is not a second lifecycle. It re-runs the same `reconcileJob` from the same stored verdict,
+under the policy in force now, and the ledger's job-scoped keys make a repeated movement a no-op. It
+never writes a ledger row itself, never changes a job, and never re-probes storage: an attempt that was
+recorded as unverified stays unverified, so a file appearing later cannot turn a release into a charge.
+
+| Attempt state | What the sweep does |
+|---|---|
+| already reconciled | nothing |
+| job still running | nothing; the hold is reported with its age and flagged stale past 10 minutes |
+| job terminal | reconcile: settle if the recorded gate is open, release if it is closed |
+| job missing (orphan) | marks the record rejected so the number is freed; credits are not touched |
+| job not chargeable | marks it reconciled; credits are not touched |
+| two accepted records on one number | the same total order the endpoint uses keeps one; the losers are rejected |
+| conflict containing a settled record | nothing; reported to the operator instead of resolved |
+
+Guarantees: at most one settlement per job, at most one release per job, no rewrite of a settled or
+released movement, and a second sweep after a restart finds nothing to do. Not guaranteed: that the
+sweep runs promptly (it is event-driven, see §8), that an orphan's customer-facing hold is returned by
+the sweep alone (the job row is what the ledger keys against, so it needs an operator), or that a
+concurrent write is impossible rather than resolved afterwards (see `docs/engine-recovery.md`).

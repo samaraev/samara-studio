@@ -106,6 +106,16 @@ curl -sS -X POST https://samara-edit-flow.base44.app/api/public-routes/engine \
       "output_size_bytes": 48000000,
       "output_sha256": "<64 hex characters>",
       "output_readable": true,
+      "probe_ok": true,
+      "probe_container": "mp4",
+      "probe_video_streams": 1,
+      "probe_audio_streams": 1,
+      "probe_duration_seconds": 42,
+      "probe_width": 1080,
+      "probe_height": 1920,
+      "probe_fps": 30,
+      "probe_size_bytes": 48000000,
+      "audio_required": true,
       "models": [{"name":"whisper","version":"large-v3","quantization":"int8","role":"transcription"}]
     }
   }'
@@ -125,6 +135,14 @@ If the object is missing, a different size, a different digest, or unreadable, t
 recorded — with the reason — and the customer's hold is released instead of charged. Do not send
 evidence you did not produce: a report naming an object that is not in the bucket costs the job its
 charge.
+
+Run FFprobe on the file you wrote, after writing it, and send what it says: `probe_ok`,
+`probe_container`, `probe_video_streams`, `probe_audio_streams`, `probe_duration_seconds`,
+`probe_width`, `probe_height`, `probe_fps`, `probe_size_bytes`. Base44 cannot decode the file, so this
+is the only evidence that the output is a playable video rather than a file of the right size, and a
+completed report without a probe is `unverified` and is not billed. Set `audio_required: false` for a
+deliberately silent deliverable. A probe that contradicts your own reported duration, resolution,
+frame rate, container or size fails the same check as a missing one.
 
 ### Honesty rules for values
 
@@ -150,8 +168,8 @@ An omitted field is treated as `unavailable`, never as zero. Sending `0` means z
 ```
 
 `error_category` must be one of the categories in the descriptor. Use `partial` when the engine
-produced something but did not finish; the worker must then record the job as failed so the hold is
-released rather than settled.
+produced something but did not finish. A partial outcome is never billed as a finished video: the hold
+is released, whatever the worker later records for the job.
 
 ## 5. Read the response
 

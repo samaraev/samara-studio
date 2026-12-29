@@ -148,7 +148,44 @@ settlement rests on (see §6).
 | `output_readable` | boolean | `output_readable`, `output.readable`, `delivery.output_readable` |
 
 `OUTPUT_EVIDENCE_FIELDS` = `render_completed`, `upload_completed`, `output_object_key`,
-`output_size_bytes`, `output_sha256`. A completed report without them is recorded as `unverified`.
+`output_size_bytes`, `output_sha256`, `probe_ok`, `probe_video_streams`, `probe_audio_streams`,
+`probe_duration_seconds`, `probe_size_bytes`. A completed report without them is recorded as
+`unverified`.
+
+### Post-render probe
+
+Storage answers "is there an object at that size". It cannot answer "is that object a playable video",
+because a HEAD never decodes anything. Only the engine can inspect the file it wrote, so the contract
+asks it to and the control plane checks the inspection for consistency with the rest of the report. It
+never claims to have decoded the file itself.
+
+| Key | Type | Accepted paths |
+|---|---|---|
+| `probe_ok` | boolean | `probe_ok`, `probe.ok`, `output.probe.ok` |
+| `probe_container` | text | `probe_container`, `probe.container`, `output.probe.container` |
+| `probe_video_streams` | number | `probe_video_streams`, `probe.video_streams`, `output.probe.video_streams` |
+| `probe_audio_streams` | number | `probe_audio_streams`, `probe.audio_streams`, `output.probe.audio_streams` |
+| `probe_duration_seconds` | number | `probe_duration_seconds`, `probe.duration_seconds`, `output.probe.duration_seconds` |
+| `probe_width` | number | `probe_width`, `probe.width`, `output.probe.width` |
+| `probe_height` | number | `probe_height`, `probe.height`, `output.probe.height` |
+| `probe_fps` | number | `probe_fps`, `probe.fps`, `output.probe.fps` |
+| `probe_size_bytes` | number | `probe_size_bytes`, `probe.size_bytes`, `output.probe.size_bytes` |
+| `audio_required` | boolean | `audio_required`, `output.audio_required`, `probe.audio_required` |
+
+`OUTPUT_PROBE_FIELDS` lists all ten. A probe is consistent when all of the following hold:
+
+- `probe_ok = true` — the engine's FFprobe inspection itself succeeded;
+- `probe_video_streams` ≥ 1;
+- `probe_size_bytes` > 0 and equal to `output_size_bytes`;
+- `probe_duration_seconds` > 0 and within 1 second or 2% of `output_duration_seconds`;
+- `probe_container` matches `output_container`, when both are present;
+- `probe_width` and `probe_height` match `output_width` and `output_height`, when both are present;
+- `probe_fps` within 0.5 of `output_fps`, when both are present;
+- `probe_audio_streams` ≥ 1 unless `audio_required = false`.
+
+A missing probe is `probe_not_reported`; a failed one is `probe_failed`. Either closes the settlement
+gate under the default policy. A silent deliverable is legitimate but must be declared with
+`audio_required = false`.
 
 ### Outcome and error
 
@@ -193,7 +230,7 @@ Four stages, in this order. Each is computed, never taken from a claim:
 |---|---|
 | `render_completed` | `outcome = completed`, `render_completed = true`, and a measured `output_duration_seconds` > 0 |
 | `upload_completed` | the above, plus `upload_completed = true`, an object key, a size > 0 and a well-formed SHA-256 |
-| `output_verified` | the above, plus storage confirms the object exists at that size and, when the bucket exposes a digest, at that digest; nothing is reported unreadable |
+| `output_verified` | the above, plus storage confirms the object exists at that size and, when the bucket exposes a digest, at that digest, nothing is reported unreadable, and the post-render probe is present and consistent |
 | `customer_delivered` | the above, plus the customer downloaded the file. Informational only |
 
 `disposition` follows from the furthest stage: `complete` only at `output_verified`, otherwise
@@ -201,11 +238,13 @@ Four stages, in this order. Each is computed, never taken from a claim:
 
 Settlement requires `output_verified`. The billing policy decides the bar:
 
-- `output_verification = "required"` (default): storage must independently confirm the object. A
-  missing object, a size mismatch, a digest mismatch, an unreadable file or a storage check that
-  could not run all close the gate, and the hold is released instead of charged.
-- `output_verification = "job_status"`: the engine's own render and upload declaration is accepted.
-  This is a deliberate operator choice, never the default.
+- `output_verification = "required"` (default): storage must independently confirm the object **and**
+  the engine's post-render probe must be present and consistent. A missing object, a size mismatch, a
+  digest mismatch, an unreadable file, a storage check that could not run, a missing probe, a failed
+  probe, a missing video stream, a missing audio stream that was required, or a probe that disagrees
+  with the report all close the gate, and the hold is released instead of charged.
+- `output_verification = "job_status"`: the engine's own render and upload declaration is accepted
+  without the probe. This is a deliberate operator choice, never the default.
 
 A job that already settled is never changed by a later or replayed report. A customer download never
 settles anything and never proves a file exists.

@@ -9,6 +9,15 @@
 // `customer_delivered` is informational. A customer downloading a file proves nothing about whether
 // the engine produced and uploaded it, so it is never a settlement condition.
 //
+// Two independent checks stand behind `output_verified`, and they answer different questions:
+//   storage  — is there an object with that key, at that size, with that digest? It proves presence
+//              and never decodability, so it cannot say the file is a playable video.
+//   probe    — the engine's own FFprobe inspection of the file it wrote: container readable, video
+//              stream present, duration, resolution, frame rate, audio stream when required. Only the
+//              engine can run this, and the control plane can only check that the probe agrees with
+//              the declaration it accompanies.
+// Neither substitutes for the other, so a completion needs both.
+//
 // Pure: the storage probe is injected, so the endpoint (a real HEAD against the bucket) and the
 // synthetic harness (an in-memory map) drive exactly the same rules.
 
@@ -33,6 +42,17 @@ export const EVIDENCE_PROBLEMS = {
   storage_not_checked: "Storage did not confirm the object.",
   storage_not_configured: "Object storage is not configured, so the output cannot be confirmed.",
   storage_error: "Storage could not be reached to confirm the output.",
+  probe_not_reported: "The engine did not report a post-render probe of the output file.",
+  probe_failed: "The engine's own FFprobe inspection of the output failed.",
+  probe_video_missing: "The probed file has no video stream.",
+  probe_audio_missing: "The probed file has no audio stream, though audio was required.",
+  probe_size_missing: "The probe reported no output file size.",
+  probe_size_mismatch: "The probed file size differs from the uploaded object.",
+  probe_duration_missing: "The probe reported no duration.",
+  probe_duration_mismatch: "The probed duration differs from the reported output duration.",
+  probe_container_mismatch: "The probed container differs from the reported container.",
+  probe_resolution_mismatch: "The probed resolution differs from the reported output resolution.",
+  probe_fps_mismatch: "The probed frame rate differs from the reported output frame rate.",
 };
 
 function fieldOf(fields, key) {
@@ -80,6 +100,76 @@ function storageView(storage) {
   };
 }
 
+// The engine's own inspection of the file. It is a declaration the control plane cannot reproduce:
+// nothing here decodes the video, so this checks that the probe is present and consistent with the
+// numbers the same report claims, and never pretends to have watched the file.
+function probeCheck({ fields, duration, size, container, width, height, fps }) {
+  const ok = declaredBoolean(fields, "probe_ok");
+  const probe = {
+    checked: ok === true,
+    container: measuredText(fields, "probe_container"),
+    video_streams: measuredNumber(fields, "probe_video_streams"),
+    audio_streams: measuredNumber(fields, "probe_audio_streams"),
+    duration_seconds: measuredNumber(fields, "probe_duration_seconds"),
+    width: measuredNumber(fields, "probe_width"),
+    height: measuredNumber(fields, "probe_height"),
+    fps: measuredNumber(fields, "probe_fps"),
+    size_bytes: measuredNumber(fields, "probe_size_bytes"),
+    // A silent deliverable is legitimate, but it has to be declared: an absent audio stream is a
+    // failure unless the report says audio was not required.
+    audio_required: declaredBoolean(fields, "audio_required") !== false,
+  };
+
+  const problems = [];
+  const note = (code, detail = "") => problems.push({ code, message: EVIDENCE_PROBLEMS[code] ?? code, detail });
+
+  if (ok === null) {
+    note("probe_not_reported");
+    return { probe, problems };
+  }
+  if (ok !== true) {
+    note("probe_failed");
+    return { probe, problems };
+  }
+
+  if (!(typeof probe.video_streams === "number" && probe.video_streams >= 1)) note("probe_video_missing");
+
+  if (!(typeof probe.size_bytes === "number" && probe.size_bytes > 0)) {
+    note("probe_size_missing");
+  } else if (typeof size === "number" && probe.size_bytes !== size) {
+    note("probe_size_mismatch", `${probe.size_bytes} != ${size}`);
+  }
+
+  if (!(typeof probe.duration_seconds === "number" && probe.duration_seconds > 0)) {
+    note("probe_duration_missing");
+  } else if (
+    typeof duration === "number" &&
+    Math.abs(probe.duration_seconds - duration) > Math.max(1, duration * 0.02)
+  ) {
+    note("probe_duration_mismatch", `${probe.duration_seconds} != ${duration}`);
+  }
+
+  if (container && probe.container && container.toLowerCase() !== probe.container.toLowerCase()) {
+    note("probe_container_mismatch", `${probe.container} != ${container}`);
+  }
+
+  const widthDiffers = typeof width === "number" && typeof probe.width === "number" && probe.width !== width;
+  const heightDiffers = typeof height === "number" && typeof probe.height === "number" && probe.height !== height;
+  if (widthDiffers || heightDiffers) {
+    note("probe_resolution_mismatch", `${probe.width}x${probe.height} != ${width}x${height}`);
+  }
+
+  if (typeof fps === "number" && typeof probe.fps === "number" && Math.abs(probe.fps - fps) > 0.5) {
+    note("probe_fps_mismatch", `${probe.fps} != ${fps}`);
+  }
+
+  if (probe.audio_required && !(typeof probe.audio_streams === "number" && probe.audio_streams >= 1)) {
+    note("probe_audio_missing");
+  }
+
+  return { probe, problems };
+}
+
 // `report` is a normalized report (fields map) or an attempt record (stored telemetry map).
 export function outputEvidence({ report = null, attempt = null, storage = null, delivered = null } = {}) {
   const source = report ?? attempt ?? {};
@@ -123,7 +213,18 @@ export function outputEvidence({ report = null, attempt = null, storage = null, 
       SHA256_HEX.test(checksum);
   }
 
-  // Stage 3: storage independently confirms the object it holds is the object reported.
+  const probeResult = probeCheck({
+    fields,
+    duration,
+    size,
+    container: measuredText(fields, "output_container"),
+    width: measuredNumber(fields, "output_width"),
+    height: measuredNumber(fields, "output_height"),
+    fps: measuredNumber(fields, "output_fps"),
+  });
+
+  // Stage 3: storage independently confirms the object it holds is the object reported, and the
+  // engine's own probe of that file is present and consistent. Both are required.
   let verified = false;
   if (uploadCompleted) {
     if (!object.checked) {
@@ -137,6 +238,9 @@ export function outputEvidence({ report = null, attempt = null, storage = null, 
       const compared = Boolean(object.sha256);
       if (compared && object.sha256 !== checksum.toLowerCase()) note("output_checksum_mismatch");
       if (readable === false || object.readable === false) note("output_not_readable");
+      // The probe is only consulted once storage has confirmed the object: asking the engine's own
+      // inspection to stand in for a missing upload would defeat the point.
+      if (problems.length === 0) problems.push(...probeResult.problems);
       verified = problems.length === 0;
     }
   }
@@ -151,14 +255,16 @@ export function outputEvidence({ report = null, attempt = null, storage = null, 
       customer_delivered: verified && delivered === true,
     },
     object,
+    probe: probeResult.probe,
     checks: {
       checksum_compared: Boolean(object.sha256) && Boolean(checksum),
       size_compared: object.size !== null && typeof size === "number",
+      probe_checked: probeResult.probe.checked,
     },
   });
 }
 
-function finish({ outcome, problems, stages, object, checks }) {
+function finish({ outcome, problems, stages, object, probe, checks }) {
   const reached = [...OUTPUT_STAGES].reverse().find((stage) => stages[stage]) ?? null;
   const disposition =
     outcome === "failed"
@@ -186,6 +292,7 @@ function finish({ outcome, problems, stages, object, checks }) {
     reached,
     problems,
     storage: object,
+    probe,
     checks,
   };
 }
@@ -204,4 +311,8 @@ export const REQUIRED_EVIDENCE_FIELDS = [
   "output_sha256",
   "render_completed",
   "upload_completed",
+  "probe_ok",
+  "probe_video_streams",
+  "probe_duration_seconds",
+  "probe_size_bytes",
 ];

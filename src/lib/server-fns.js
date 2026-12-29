@@ -772,8 +772,19 @@ export const getProcessingOverview = createServerFn({ method: "GET" })
     ]);
     const worker = asItems(workersPage)[0] ?? null;
     const jobs = asItems(jobsPage);
+    // Opening the dashboard finishes any attempt whose reconciliation was interrupted, so a crash
+    // cannot leave a credit held without anyone noticing. Idempotent: a second pass finds nothing.
+    const { recoverAttempts } = await import("@/lib/engine/recovery.server");
+    const { readSettings: readCommerceSettings } = await import("@/lib/commerce/ledger.server");
+    const recovery = await recoverAttempts({
+      service,
+      settings: await readCommerceSettings(service),
+      limit: 10,
+      actorEmail: context.user.email,
+    }).catch(() => null);
     return {
       worker,
+      recovery,
       summary: workerSummary(worker),
       setup: {
         token: Boolean(secrets.get("WORKER_TOKEN")),
@@ -787,8 +798,7 @@ export const getProcessingOverview = createServerFn({ method: "GET" })
     };
   });
 
-export const setWorkerPaused = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+export const setWorkerPaused = createServerFn({ method: "POST" })  .middleware([requireUser])
   .validator(z.object({ paused: z.boolean() }))
   .handler(async ({ data, context }) => {
     if (context.user.role !== "admin") {

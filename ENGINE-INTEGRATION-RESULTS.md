@@ -185,7 +185,96 @@ unchanged.
 - Still unproven: any real Rust client, the accepted path over HTTPS with a valid token, and concurrent
   reports against the real database.
 
-## 9. Next step
+## 9. Output verification and concurrent attempt creation
+
+Applied 29 December 2026, ~17:50 Europe/Moscow. Synthetic path only; worker API v5, the engine
+authentication and the endpoint's action set are unchanged.
+
+- **Output evidence** — a completion must carry the object key, byte size, a 64-character hex SHA-256,
+  `render_completed`, `upload_completed` and a readable declaration. Storage is then probed with a real
+  HEAD: existence and size exactly, digest only when the bucket returns `x-amz-checksum-sha256`, an
+  absent digest recorded as uncompared.
+- **Four stages**, computed and never claimed: `render_completed` → `upload_completed` →
+  `output_verified` → `customer_delivered`. Only `output_verified` settles; a customer download is
+  informational and cannot rescue a missing object.
+- **Policy** — `output_verification` defaults to `required`; `job_status` is an explicit operator
+  escape hatch.
+- **Concurrency** — the entity layer has no unique constraint and no transaction, so a slot is
+  arbitrated after the write with one total order (earliest `received_at`, then `attempt_id`, then
+  record id). Exactly one record keeps `accepted`; a rejected record never occupies its number.
+- **17 new tests**, suite at 274/274.
+
+## 10. Billing evidence and recovery completion
+
+Applied 29 December 2026, 18:05 Europe/Moscow. Synthetic path only. Worker API v5, `ENGINE_TOKEN`
+authentication, constant-time comparison and `ENGINE_ID` pinning are untouched; the worker is still
+paused and no production record was read or written.
+
+### 10.1 Crash recovery
+
+- `src/lib/engine/recovery.js` — pure plan over accepted attempts, their jobs and those jobs' ledger
+  rows. `src/lib/engine/recovery.server.js` — the sweep. `src/lib/engine-recovery-fns.js` — the
+  admin-only operator action.
+- It re-runs the existing `reconcileJob` from the verdict stored on the attempt, so a repair cannot
+  invent a charge. It never writes a ledger row, a job or a project, and never re-probes storage.
+- Orphan attempts are retired so their number returns to the chain; duplicate slots left by a crash are
+  resolved with the endpoint's own order; a conflict containing a settled record is reported instead of
+  rewritten.
+- `settleRecord` now records `billing.reconciled` / `reconciled_at`, which is what distinguishes an
+  attempt the request finished from one a crash left open.
+- Holds are visible: the processing screen runs a bounded sweep (10 attempts) on load and shows
+  checked, pending, stale holds and held credits, with a **Run recovery** action (25 attempts) and a
+  stale-hold flag past ten minutes.
+
+### 10.2 Concurrent attempt creation
+
+- The entity layer still offers no atomic unique constraint and no multi-row transaction. No atomic
+  database uniqueness is implemented or claimed.
+- What is implemented is deterministic post-write arbitration plus sweep repair of a lost rejection
+  write. Money cannot move twice under any interleaving, because the ledger keys are job-scoped.
+  A duplicate row remains possible at write time; that is the platform limit, stated plainly.
+
+### 10.3 Output readability
+
+- New probe fields: `probe_ok`, `probe_container`, `probe_video_streams`, `probe_audio_streams`,
+  `probe_duration_seconds`, `probe_width`, `probe_height`, `probe_fps`, `probe_size_bytes`,
+  `audio_required`.
+- Under the default policy a settlement now needs the probe present, `probe_ok = true`, a video stream,
+  a non-zero size equal to the uploaded object, a duration within 1 s or 2 % of the reported one,
+  matching container, resolution and frame rate, and an audio stream unless `audio_required = false`.
+- This is the engine's own FFprobe inspection, checked for consistency. Base44 cannot decode video and
+  does not claim to: a HEAD proves presence and size, never decodability.
+
+### 10.4 Tests and build
+
+| Check | Result |
+|---|---|
+| `node --test "tests/*.test.js"` | **295 tests, 295 pass, 0 fail** |
+| New in this pass | **21** (14 recovery, 7 probe) |
+| `npx eslint . --quiet` | exit 0, no findings |
+| `npm run build` | exit 0 |
+| `POST /api/public-routes/engine` with a wrong token | **401 `unauthorized`**, route loads |
+
+Coverage added: crash after acceptance, crash after the ledger moved but before the billing write-back,
+restart and repeat sweeps, release that must not repeat, recovery after a failed storage verification
+in both directions, retry after an abandoned attempt, orphan job, duplicate slot left by a crash, a
+settled conflict that must not be rewritten, stale-hold visibility, no ledger write from the sweep, and
+the probe cases (absent, failed, no video stream, disagreeing duration/size/resolution/fps/container,
+missing audio, silent deliverable, contract publication, legacy `job_status` policy).
+
+### 10.5 Remaining limitations
+
+- No scheduler: the sweep runs on the processing screen's load and on demand. A crash on an app nobody
+  opens again stays unreconciled, with its hold visible to nobody until someone looks.
+- No atomic uniqueness: a simultaneous pair can both write; the outcome is arbitrated and repaired
+  afterwards, not prevented.
+- An orphan attempt's hold needs an operator adjustment, because the ledger keys against a job row that
+  no longer exists.
+- The sweep trusts the verdict stored at ingestion and never reverses a settled charge.
+- Still unproven: a real Rust client, a real database race, and the sweep against live records. All of
+  it here is in-memory.
+
+## 11. Next step
 
 Create one synthetic customer and one synthetic job, connect an isolated client on a non-production
 machine following `docs/engine-onboarding.md`, and record the seven checklist items here. Until then,

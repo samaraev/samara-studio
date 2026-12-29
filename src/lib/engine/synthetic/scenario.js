@@ -38,6 +38,7 @@ import {
 import { jobPhase, reportedPercent } from "../job-phases.js";
 import { retryChain } from "../attempts.js";
 import { arbitrateAttemptSlot } from "../attempt-slot.js";
+import { DEFAULT_STALE_MS, recoveryPlan } from "../recovery.js";
 
 export const SYNTHETIC_SETTINGS = {
   currency: "EUR",
@@ -449,6 +450,115 @@ export function reportConcurrent(world, payloads = []) {
   });
 }
 
+// The crash window, reproduced exactly: the attempt row is written and the process dies before the
+// reconciliation and the billing write-back. This is the state the recovery sweep is built for.
+export function acceptAttemptOnly(world, payload, { chain = null } = {}) {
+  const validated = validateReport(payload);
+  if (!validated.ok) return { status: validated.status, body: validated.body };
+  const parsed = validated.report;
+  const job = world.jobs.get(parsed.job_id);
+  if (!job) return { status: 404, body: { error: "unknown_job" } };
+  const evaluation = evaluateAttempt({
+    report: parsed,
+    job,
+    existing: null,
+    // A request that read the chain before a competing write saw it empty; that snapshot is what a
+    // race leaves behind, so a test can reproduce the duplicate the loser's lost write created.
+    jobAttempts: chain ?? world.attempts.filter((attempt) => attempt.job_id === parsed.job_id),
+    settings: world.settings,
+    ledgerRows: rowsFor(world, job.id),
+    pinned: world.engine.engine_id,
+    now: nextTime(world),
+    storage: probeSyntheticStorage(world, parsed.fields?.output_object_key?.value ?? null),
+    delivered: job.delivered === true,
+  });
+  if (!evaluation.ok) return { status: evaluation.status, body: evaluation.body };
+  const savedId = `synthetic-attempt-${world.attempts.length + 1}`;
+  world.attempts.push({ ...evaluation.record, id: savedId });
+  return { status: 202, savedId, evaluation, job };
+}
+
+// The recovery sweep over the synthetic world: the same plan, the same arbitration and the same
+// reconciliation mirror the endpoint uses, so what passes here is a statement about the real rules.
+export function recoverSynthetic(world, { now = null, staleMs = DEFAULT_STALE_MS } = {}) {
+  const jobs = Object.fromEntries(world.jobs);
+  const ledger = {};
+  for (const jobId of Object.keys(jobs)) ledger[jobId] = rowsFor(world, jobId);
+
+  const plan = recoveryPlan({
+    attempts: world.attempts,
+    jobs,
+    ledger,
+    settings: world.settings,
+    now: now ?? world.clock,
+    staleMs,
+  });
+  const applied = [];
+
+  for (const conflict of plan.conflicts) {
+    if (conflict.blocked) {
+      applied.push({ kind: "slot_conflict_blocked", job_id: conflict.job_id, attempt_number: conflict.attempt_number });
+      continue;
+    }
+    for (const loser of conflict.losers) {
+      const index = world.attempts.findIndex((attempt) => attempt.id === loser.id);
+      world.attempts[index] = {
+        ...world.attempts[index],
+        status: "rejected",
+        note: `Recovered: attempt number ${conflict.attempt_number} belongs to ${conflict.winner_attempt_id}.`,
+        billing: { ...(loser.billing ?? {}), reconciled: true, recovery: "slot_conflict" },
+      };
+      applied.push({ kind: "slot_loser", job_id: conflict.job_id, attempt_id: loser.attempt_id });
+    }
+  }
+
+  for (const action of plan.actions) {
+    const index = world.attempts.findIndex((attempt) => attempt.id === action.record_id);
+    if (index < 0) continue;
+
+    if (action.kind === "reconcile") {
+      const job = world.jobs.get(action.job_id);
+      const reconciliation = simulateReconcile(world, job, action.gate);
+      // Always the ledger as it stands: a sweep that finds the movement already made must record it,
+      // not report a zero charge over a settled job.
+      const ledgerAfter = rowsFor(world, job.id);
+      const settled = settleRecord({
+        record: world.attempts[index],
+        report: null,
+        job,
+        ledger: {},
+        reconciliation,
+        ledgerAfter,
+      });
+      world.attempts[index] = {
+        ...settled,
+        id: world.attempts[index].id,
+        billing: { ...settled.billing, reconciled: true, recovery: reconciliation.action },
+      };
+      applied.push({
+        kind: "reconcile",
+        job_id: action.job_id,
+        attempt_id: action.attempt_id,
+        action: reconciliation.action,
+        credits: reconciliation.credits ?? 0,
+        duplicate: reconciliation.duplicate === true,
+      });
+      continue;
+    }
+
+    if (action.kind === "not_billable" || action.kind === "orphan_job") {
+      world.attempts[index] = {
+        ...world.attempts[index],
+        ...(action.kind === "orphan_job" ? { status: "rejected" } : {}),
+        billing: { ...(world.attempts[index].billing ?? {}), reconciled: true, recovery: action.reason },
+      };
+      applied.push({ kind: action.kind, job_id: action.job_id, attempt_id: action.attempt_id });
+    }
+  }
+
+  return { plan, applied };
+}
+
 export function statusFor(world, jobId) {
   const attempts = world.attempts.filter((a) => a.job_id === jobId);
   return {
@@ -524,7 +634,7 @@ export function diagnostics(world) {
 
 // A complete synthetic telemetry payload. `complete: false` sends an estimate for one cost field, so
 // the difference between a measured and an estimated cost is visible in the run.
-export function telemetryPayload(world, { jobId, attemptId, outcome = "completed", startedAt, completedAt, complete = true, previousAttemptId = null, engineVersion = null, attemptNumber = null, projectId = SYNTHETIC_PROJECT, objectKey = null, outputSize = SYNTHETIC_OUTPUT.size_bytes, sha256 = SYNTHETIC_OUTPUT.sha256, renderCompleted = true, uploadCompleted = true, readable = true, container = "mp4", codec = "h264" } = {}) {
+export function telemetryPayload(world, { jobId, attemptId, outcome = "completed", startedAt, completedAt, complete = true, previousAttemptId = null, engineVersion = null, attemptNumber = null, projectId = SYNTHETIC_PROJECT, objectKey = null, outputSize = SYNTHETIC_OUTPUT.size_bytes, sha256 = SYNTHETIC_OUTPUT.sha256, renderCompleted = true, uploadCompleted = true, readable = true, container = "mp4", codec = "h264", probeOk = true, probeContainer = container, probeVideoStreams = 1, probeAudioStreams = 1, probeDuration = 42, probeWidth = 1080, probeHeight = 1920, probeFps = 30, probeSize = outputSize, audioRequired = true } = {}) {
   const base = {
     contract: `${CONTRACT_ID}/${world.engine.contract_version}`,
     job_id: jobId,
@@ -578,6 +688,17 @@ export function telemetryPayload(world, { jobId, attemptId, outcome = "completed
     render_completed: renderCompleted,
     upload_completed: uploadCompleted,
     output_readable: readable,
+    // The engine's own FFprobe inspection of the file it wrote. `probeOk: false` is a failed probe.
+    probe_ok: probeOk,
+    probe_container: probeContainer,
+    probe_video_streams: probeVideoStreams,
+    probe_audio_streams: probeAudioStreams,
+    probe_duration_seconds: probeDuration,
+    probe_width: probeWidth,
+    probe_height: probeHeight,
+    probe_fps: probeFps,
+    probe_size_bytes: probeSize,
+    audio_required: audioRequired,
   };
 }
 

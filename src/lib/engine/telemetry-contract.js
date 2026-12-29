@@ -63,6 +63,26 @@ export const OUTPUT_EVIDENCE_FIELDS = [
   "output_object_key",
   "output_size_bytes",
   "output_sha256",
+  "probe_ok",
+  "probe_video_streams",
+  "probe_audio_streams",
+  "probe_duration_seconds",
+  "probe_size_bytes",
+];
+
+// The probe fields, listed separately because they answer a different question from the delivery
+// fields above: delivery says a file was produced and uploaded, the probe says what is inside it.
+export const OUTPUT_PROBE_FIELDS = [
+  "probe_ok",
+  "probe_container",
+  "probe_video_streams",
+  "probe_audio_streams",
+  "probe_duration_seconds",
+  "probe_width",
+  "probe_height",
+  "probe_fps",
+  "probe_size_bytes",
+  "audio_required",
 ];
 
 // `paths` are the accepted spellings: the canonical flat key first, then the nested shapes a Rust
@@ -145,6 +165,55 @@ export const FIELD_SPECS = [
     group: "delivery",
     type: "boolean",
     paths: ["output_readable", "output.readable", "delivery.output_readable"],
+  },
+  // Post-render probe: the engine's own FFprobe inspection of the file it wrote. Storage can confirm
+  // an object exists at a size; only the engine can say the container is readable and what streams it
+  // holds. The control plane checks that the probe is present and agrees with the rest of the report;
+  // it never decodes the file itself and never claims to.
+  { key: "probe_ok", group: "probe", type: "boolean", paths: ["probe_ok", "probe.ok", "output.probe.ok"] },
+  {
+    key: "probe_container",
+    group: "probe",
+    type: "text",
+    paths: ["probe_container", "probe.container", "output.probe.container"],
+  },
+  {
+    key: "probe_video_streams",
+    group: "probe",
+    type: "number",
+    paths: ["probe_video_streams", "probe.video_streams", "output.probe.video_streams"],
+  },
+  {
+    key: "probe_audio_streams",
+    group: "probe",
+    type: "number",
+    paths: ["probe_audio_streams", "probe.audio_streams", "output.probe.audio_streams"],
+  },
+  {
+    key: "probe_duration_seconds",
+    group: "probe",
+    type: "number",
+    paths: ["probe_duration_seconds", "probe.duration_seconds", "output.probe.duration_seconds"],
+  },
+  { key: "probe_width", group: "probe", type: "number", paths: ["probe_width", "probe.width", "output.probe.width"] },
+  {
+    key: "probe_height",
+    group: "probe",
+    type: "number",
+    paths: ["probe_height", "probe.height", "output.probe.height"],
+  },
+  { key: "probe_fps", group: "probe", type: "number", paths: ["probe_fps", "probe.fps", "output.probe.fps"] },
+  {
+    key: "probe_size_bytes",
+    group: "probe",
+    type: "number",
+    paths: ["probe_size_bytes", "probe.size_bytes", "output.probe.size_bytes"],
+  },
+  {
+    key: "audio_required",
+    group: "probe",
+    type: "boolean",
+    paths: ["audio_required", "output.audio_required", "probe.audio_required"],
   },
   { key: "outcome", group: "outcome", type: "enum", values: OUTCOMES, required: true, paths: ["outcome", "result.outcome"] },
   {
@@ -450,6 +519,7 @@ export function contractDescriptor() {
     identity_fields: IDENTITY_FIELDS,
     cost_required_fields: COST_REQUIRED_FIELDS,
     output_evidence_fields: OUTPUT_EVIDENCE_FIELDS,
+    output_probe_fields: OUTPUT_PROBE_FIELDS,
     output_stages: ["render_completed", "upload_completed", "output_verified", "customer_delivered"],
   };
 }

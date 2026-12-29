@@ -9,6 +9,7 @@ import QueuePanel from "@/components/processing/QueuePanel";
 import LogsPanel from "@/components/processing/LogsPanel";
 import ModelSettings from "@/components/processing/ModelSettings";
 import DiagnosticPanel from "@/components/processing/DiagnosticPanel";
+import RecoveryPanel from "@/components/processing/RecoveryPanel";
 import { Button } from "@/components/ui/button";
 import {
   cancelRenderJob,
@@ -17,6 +18,7 @@ import {
   saveWorkerConfig,
   setWorkerPaused,
 } from "@/lib/server-fns";
+import { runEngineRecovery } from "@/lib/engine-recovery-fns";
 import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/processing")({
@@ -31,7 +33,7 @@ function ProcessingPage() {
   const requeue = useServerFn(retryJob);
   const cancel = useServerFn(cancelRenderJob);
   const saveConfig = useServerFn(saveWorkerConfig);
-
+  const runRecovery = useServerFn(runEngineRecovery);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -115,9 +117,21 @@ function ProcessingPage() {
     }
   };
 
+  const handleRecovery = async () => {
+    setBusy("recovery");
+    try {
+      const result = await runRecovery({ data: { limit: 25 } });
+      toast.success(`${t("processing.recoveryChecked")}: ${result?.counts?.checked ?? 0}`);
+      reload();
+    } catch (failure) {
+      toast.error(failure?.message || t("toast.jobFailed"));
+    } finally {
+      setBusy("");
+    }
+  };
+
   const worker = data?.worker ?? null;
-  const queue = data?.queue ?? [];
-  const recent = data?.recent ?? [];
+  const queue = data?.queue ?? [];  const recent = data?.recent ?? [];
 
   return (
     <AppShell active="/processing">
@@ -155,6 +169,17 @@ function ProcessingPage() {
               />
 
               <DiagnosticPanel jobs={data?.diagnostics} onQueued={reload} />
+
+              <section className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">
+                <h2 className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                  {t("processing.recovery")}
+                </h2>
+                <RecoveryPanel
+                  recovery={data?.recovery}
+                  busy={busy === "recovery"}
+                  onRun={handleRecovery}
+                />
+              </section>
 
               <section className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">
                 <h2 className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">

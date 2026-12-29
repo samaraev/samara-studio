@@ -334,3 +334,99 @@ test("B5. the synthetic bucket is keyed exactly like the real one", () => {
   assert.ok(world.storage[outputKeyFor("job-1")], "the registered job has an object to report");
   assert.equal(world.storage[outputKeyFor("job-1")].size, 48000000);
 });
+
+// C — post-render probe ------------------------------------------------------------------------
+
+// Storage proves an object is there. It cannot prove the object is a decodable video, so the engine's
+// own FFprobe inspection is a separate requirement: present, consistent, and describing a real file.
+
+test("C1. a completion without a probe is not verified", () => {
+  const world = completedWorld();
+  const payload = attempt(world);
+  delete payload.probe_ok;
+  const step = report(world, payload);
+
+  expectReleased(step, { code: "probe_not_reported" });
+  assert.equal(world.attempts[0].evidence.reached, "upload_completed");
+  assert.equal(world.attempts[0].evidence.checks.probe_checked, false);
+  assert.equal(accountState(world.account).spent, 0);
+});
+
+test("C2. a failed FFprobe inspection blocks settlement", () => {
+  const world = completedWorld();
+  const step = report(world, attempt(world, { probeOk: false }));
+  expectReleased(step, { code: "probe_failed" });
+  assert.equal(accountState(world.account).spent, 0);
+});
+
+test("C3. a probed file with no video stream is not a finished video", () => {
+  const world = completedWorld();
+  const step = report(world, attempt(world, { probeVideoStreams: 0 }));
+  expectReleased(step, { code: "probe_video_missing" });
+  assert.equal(accountState(world.account).spent, 0);
+});
+
+test("C4. a probe that disagrees with the report blocks settlement", () => {
+  const duration = completedWorld();
+  expectReleased(report(duration, attempt(duration, { probeDuration: 12 })), { code: "probe_duration_mismatch" });
+
+  const size = completedWorld();
+  expectReleased(report(size, attempt(size, { probeSize: 1024 })), { code: "probe_size_mismatch" });
+
+  const resolution = completedWorld();
+  expectReleased(report(resolution, attempt(resolution, { probeWidth: 720 })), { code: "probe_resolution_mismatch" });
+
+  const fps = completedWorld();
+  expectReleased(report(fps, attempt(fps, { probeFps: 24 })), { code: "probe_fps_mismatch" });
+
+  const container = completedWorld();
+  expectReleased(report(container, attempt(container, { probeContainer: "mkv" })), { code: "probe_container_mismatch" });
+});
+
+test("C5. a missing audio stream is a failure unless the report says audio was not required", () => {
+  const required = completedWorld();
+  expectReleased(report(required, attempt(required, { probeAudioStreams: 0 })), { code: "probe_audio_missing" });
+
+  const silent = completedWorld();
+  const step = report(silent, attempt(silent, { probeAudioStreams: 0, audioRequired: false }));
+  assert.equal(step.body.accepted, true);
+  assert.equal(step.body.attempt.output_stage, "output_verified");
+  assert.equal(step.body.attempt.billing.reconciliation, "settle");
+  assert.equal(accountState(silent.account).spent, 1);
+});
+
+test("C6. the probe fields are part of the published contract", () => {
+  const descriptor = contractDescriptor();
+  for (const key of [
+    "probe_ok",
+    "probe_container",
+    "probe_video_streams",
+    "probe_audio_streams",
+    "probe_duration_seconds",
+    "probe_width",
+    "probe_height",
+    "probe_fps",
+    "probe_size_bytes",
+    "audio_required",
+  ]) {
+    assert.ok(descriptor.output_probe_fields.includes(key), `${key} is a probe field`);
+    assert.ok(descriptor.fields.some((field) => field.key === key), `${key} is a contract field`);
+  }
+});
+
+test("C7. the legacy job_status policy still settles on the declaration alone", () => {
+  const world = completedWorld();
+  world.settings.output_verification = "job_status";
+  const payload = attempt(world);
+  delete payload.probe_ok;
+
+  const step = report(world, payload);
+  assert.equal(step.body.accepted, true);
+  // The disposition stays honest about the evidence: it was not verified. The policy only decides
+  // whether the operator has accepted that risk.
+  assert.equal(step.body.attempt.output_disposition, "unverified");
+  assert.equal(world.attempts[0].evidence.declared_complete, true);
+  assert.equal(step.body.attempt.billing.settlement_policy, "job_status");
+  assert.equal(step.body.attempt.billing.reconciliation, "settle");
+  assert.equal(accountState(world.account).spent, 1);
+});

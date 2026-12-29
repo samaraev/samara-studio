@@ -256,6 +256,7 @@ export function evaluateAttempt({
       reached: evidence.reached,
       problems: evidence.problems.slice(0, 8),
       storage: evidence.storage,
+      probe: evidence.probe,
       checks: evidence.checks,
     },
     billing: billingView({ evidence, job, ledger }),
@@ -273,7 +274,16 @@ export function evaluateAttempt({
 export function settleRecord({ record, report, job, ledger, reconciliation = null, ledgerAfter = null }) {
   if (!record) return null;
   const totals = ledgerAfter ? ledgerTotals(ledgerAfter) : ledger;
-  return { ...record, billing: billingView({ evidence: record.evidence, job, ledger: totals, reconciliation }) };
+  return {
+    ...record,
+    billing: {
+      ...billingView({ evidence: record.evidence, job, ledger: totals, reconciliation }),
+      // Reconciliation ran in this request. When the job was not yet terminal it did not run at all,
+      // which is what the recovery sweep looks for: an attempt nobody finished billing.
+      reconciled: reconciliation !== null,
+      reconciled_at: reconciliation !== null ? new Date().toISOString() : null,
+    },
+  };
 }
 
 export function attemptResponse({ record, savedId = null, superseded = false, job = null }) {
