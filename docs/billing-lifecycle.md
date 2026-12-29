@@ -92,9 +92,16 @@ are not chargeable operations.
 ## 7. Verification status
 
 Covered by tests (`tests/engine-lifecycle.test.js`, `tests/credits-reservation.test.js`,
-`tests/commercial-lifecycle.test.js`), which run the real pure rules against a simulated ledger:
-hold once, settle once, release on failure, release on cancel, refund once, partial never charged,
-free operations never charged, retries and replays harmless.
+`tests/commercial-lifecycle.test.js`, `tests/engine-synthetic-integration.test.js`), which run the real
+pure rules against a simulated ledger: hold once, settle once, release on failure, release on cancel,
+refund once, partial never charged, free operations never charged, retries and replays harmless.
+
+**Settlement gate.** A job marked `completed` by the worker is not proof of a delivered video. The
+engine's own outcome decides: `complete` (outcome `completed` with a measured output duration) is the
+only disposition that settles. `partial`, `interrupted`, `failed` and `unverified` (completed with no
+reported output) release the hold instead, so a partial run costs nothing even when the worker marked
+the job completed. A job that already settled is never revisited: reconciliation returns
+`already_charged`, so a later report cannot refund or re-charge it.
 
 **Not verified end to end:** an actual hold and settlement on a real job. The production worker is
 paused and no job was created, claimed or processed, so no real ledger row was produced by this phase.

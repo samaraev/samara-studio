@@ -13,6 +13,39 @@ export function isTerminalOutcome(outcome) {
   return TERMINAL_OUTCOMES.includes(outcome);
 }
 
+// What the engine says happened to the finished video. `completed` is a word; a finished output needs
+// a measured duration behind it, so a completion that carries no output is `unverified` and can never
+// settle a charge.
+export const OUTPUT_DISPOSITIONS = ["complete", "partial", "interrupted", "failed", "unverified", "unknown"];
+
+export function outputDisposition({ report = null, attempt = null } = {}) {
+  const source = report ?? attempt ?? {};
+  const fields = source.fields ?? source.telemetry ?? {};
+  const output = fields.output_duration_seconds ?? null;
+  const measured = output?.kind === "measured" && Number(output.value) > 0;
+  const outcome = source.outcome ?? null;
+
+  if (outcome === "completed") {
+    return measured
+      ? { disposition: "complete", verified: true, reason: "final_output_reported" }
+      : { disposition: "unverified", verified: false, reason: "final_output_not_reported" };
+  }
+  if (outcome === "partial") return { disposition: "partial", verified: false, reason: "partial_output" };
+  if (outcome === "cancelled") return { disposition: "interrupted", verified: false, reason: "output_interrupted" };
+  if (outcome === "failed") return { disposition: "failed", verified: false, reason: "output_failed" };
+  return { disposition: "unknown", verified: false, reason: "outcome_not_reported" };
+}
+
+// The authoritative retry sequence for one job: one more than the highest number already stored.
+export function expectedAttemptNumber(attempts = []) {
+  let highest = 0;
+  for (const attempt of attempts) {
+    const number = Number(attempt?.attempt_number);
+    if (Number.isInteger(number) && number > highest) highest = number;
+  }
+  return highest + 1;
+}
+
 export function attemptKey({ jobId, attemptId }) {
   return `${String(jobId ?? "").trim()}::${String(attemptId ?? "").trim()}`;
 }
@@ -97,12 +130,12 @@ export function retryChain(attempts = []) {
 }
 
 // The one line the operator needs: is this attempt chargeable, and on what basis.
-export function attemptBillingView({ attempt, job, ledger = {} }) {
+export function attemptBillingView({ attempt, job, ledger = {}, disposition = null }) {
   const charged = Number(ledger.charged ?? 0);
   const held = Number(ledger.held ?? 0);
   const refunded = Number(ledger.refunded ?? 0);
   const settled = charged > 0;
-  const outcome = attempt?.outcome ?? null;
+  const output = disposition ?? outputDisposition({ attempt }).disposition;
   const jobStatus = job?.status ?? null;
 
   let state = "not_billable";
@@ -112,22 +145,26 @@ export function attemptBillingView({ attempt, job, ledger = {} }) {
   else if (jobStatus === "failed" || jobStatus === "cancelled") state = "released";
   else if (jobStatus === "completed") state = "completed_without_charge";
 
-  const chargeable = jobStatus === "completed" && outcome === "completed";
+  // A completed job settles only on a verified final output. The job status alone is never enough.
+  const chargeable = jobStatus === "completed" && output === "complete";
   return {
     state,
     chargeable,
     held,
     charged,
     refunded,
-    partial: outcome === "partial",
+    partial: output === "partial",
+    output_disposition: output,
     note:
-      outcome === "partial"
+      output === "partial"
         ? "Partial processing is never billed as a completed job."
-        : outcome === "failed" || outcome === "cancelled"
+        : output === "failed" || output === "interrupted"
           ? "Failed and cancelled attempts are released, never charged."
-          : chargeable
-            ? "A completed attempt may settle the existing hold once."
-            : "No charge applies to this attempt.",
+          : output === "unverified"
+            ? "The job is marked completed but the engine reported no finished output, so nothing is charged."
+            : chargeable
+              ? "A completed attempt may settle the existing hold once."
+              : "No charge applies to this attempt.",
   };
 }
 

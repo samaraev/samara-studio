@@ -129,7 +129,7 @@ export function advanceJob(world, jobId, patch = {}) {
 
 // Mirrors reconcileJob + the ledger writes it performs, using the same planning functions and the
 // same idempotency keys, so a replay cannot move credits twice.
-export function simulateReconcile(world, job) {
+export function simulateReconcile(world, job, gate = null) {
   const totals = ledgerTotals(rowsFor(world, job.id));
   const decision = billingDecision({
     jobKind: job.kind,
@@ -156,6 +156,26 @@ export function simulateReconcile(world, job) {
     applyPlanned(world, planned);
     writeRow(world, { kind: "reserve", tokens: 0, reserved_delta: planned.amount, idempotency_key: key, ref_id: job.id });
     return { jobId: job.id, action: "hold", reason: decision.reason, ok: true, credits: planned.amount };
+  }
+
+  if (decision.action === "settle" && gate && gate.allowed === false) {
+    if (!totals.held) return { jobId: job.id, action: "none", reason: gate.reason };
+    const releaseId = releaseKey(job.id);
+    if (hasKey(world, releaseId)) {
+      return { jobId: job.id, action: "release", reason: gate.reason, ok: true, duplicate: true };
+    }
+    const planned = planRelease(world.account, totals.held);
+    if (!planned.ok) return { jobId: job.id, action: "release", reason: gate.reason, ok: false, refused: planned.reason };
+    applyPlanned(world, planned);
+    writeRow(world, {
+      kind: "release",
+      tokens: 0,
+      reserved_delta: -planned.amount,
+      idempotency_key: releaseId,
+      ref_id: job.id,
+      note: `Released: ${gate.disposition}`,
+    });
+    return { jobId: job.id, action: "release", reason: gate.reason, credits: planned.amount, ok: true };
   }
 
   if (decision.action === "settle") {
@@ -235,6 +255,7 @@ export function report(world, payload, { label = "", now = null } = {}) {
     report: parsed,
     job,
     existing,
+    jobAttempts: world.attempts.filter((a) => a.job_id === parsed.job_id),
     settings: world.settings,
     ledgerRows: rowsFor(world, job.id),
     pinned: world.engine.engine_id,
@@ -249,7 +270,9 @@ export function report(world, payload, { label = "", now = null } = {}) {
     return record(world, { label, action: "attempt", status: evaluation.status, body: evaluation.body });
   }
 
-  const reconciliation = evaluation.reconcile ? simulateReconcile(world, job) : null;
+  const reconciliation = evaluation.reconcile
+    ? simulateReconcile(world, job, evaluation.settlementGate)
+    : null;
   const ledgerAfter = reconciliation && reconciliation.action !== "none" ? rowsFor(world, job.id) : null;
   const settled = settleRecord({
     record: evaluation.record,
@@ -339,6 +362,8 @@ export function diagnostics(world) {
       outcome: a.outcome,
       status: a.status,
       completeness: a.completeness?.label ?? "absent",
+      attempt_number: a.attempt_number ?? null,
+      output_disposition: a.billing?.output_disposition ?? null,
       duplicate_count: a.duplicate_count ?? 0,
       restart_detected: a.restart_detected === true,
       cost_basis: a.cost?.basis ?? null,

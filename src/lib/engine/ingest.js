@@ -5,7 +5,14 @@
 // the live endpoint runs, so a passing harness is evidence about the real path and not about a copy.
 
 import { CONTRACT_NAME, normalizeReport } from "./telemetry-contract.js";
-import { attemptBillingView, engineRestart, reportDisposition, storableTelemetry } from "./attempts.js";
+import {
+  attemptBillingView,
+  engineRestart,
+  expectedAttemptNumber,
+  outputDisposition,
+  reportDisposition,
+  storableTelemetry,
+} from "./attempts.js";
 import { calculateEngineCost, costSnapshot } from "./cost-breakdown.js";
 import { chargedCredits, netHeld, refundedCredits } from "../commerce/credits.js";
 
@@ -13,16 +20,29 @@ export const CHARGEABLE_KINDS = ["ai_edit", "final_render", "rerender"];
 export const SETTLEABLE_STATUSES = ["completed", "failed", "cancelled"];
 
 // Shape and contract version first, so a malformed report is refused before any record is read.
+// The retry number is part of the identity: without it a retry cannot be told from a replay, so a
+// report that omits it is refused rather than guessed at.
 export function validateReport(raw) {
   const normalized = normalizeReport(raw ?? {});
-  if (normalized.ok) return { ok: true, report: normalized.report, warnings: normalized.warnings };
+  const errors = [...normalized.errors];
+  const number = normalized.report?.attempt_number;
+
+  if (number === null || number === undefined) {
+    errors.push({ code: "attempt_number_required" });
+  } else if (!Number.isInteger(number) || number < 1) {
+    errors.push({ code: "attempt_number_invalid", received: number });
+  }
+
+  if (normalized.ok && errors.length === 0) {
+    return { ok: true, report: normalized.report, warnings: normalized.warnings };
+  }
   return {
     ok: false,
     status: 422,
     body: {
       error: "invalid_report",
       contract: CONTRACT_NAME,
-      errors: normalized.errors.slice(0, 12),
+      errors: errors.slice(0, 12),
       warnings: normalized.warnings.slice(0, 12),
     },
   };
@@ -45,12 +65,32 @@ export function ledgerTotals(rows = []) {
 }
 
 function billingView({ report, job, ledger, reconciliation = null }) {
-  const view = attemptBillingView({ attempt: report, job, ledger });
+  const output = outputDisposition({ report });
+  const view = attemptBillingView({ attempt: report, job, ledger, disposition: output.disposition });
   return {
     ...view,
+    // A hold released because no finished output was confirmed reads as released, not as an
+    // unexplained zero.
+    state: reconciliation?.action === "release" ? "released" : view.state,
+    output_disposition: output.disposition,
+    settlement_blocked: output.disposition !== "complete",
     reconciliation: reconciliation?.action ?? "none",
     reconciliation_reason: reconciliation?.reason ?? "",
     settled_credits: reconciliation?.credits ?? 0,
+  };
+}
+
+function refusal({ status, reason, report = null, expected = null }) {
+  return {
+    ok: false,
+    status,
+    body: {
+      accepted: false,
+      reason,
+      attempt_id: report?.attempt_id ?? null,
+      job_id: report?.job_id ?? null,
+      ...(expected ? { expected_attempt_number: expected } : {}),
+    },
   };
 }
 
@@ -60,6 +100,7 @@ export function evaluateAttempt({
   report,
   job,
   existing = null,
+  jobAttempts = [],
   settings = {},
   ledgerRows = [],
   pinned = "",
@@ -84,6 +125,34 @@ export function evaluateAttempt({
       status: 403,
       body: { error: "job_not_yours", message: "This job belongs to another engine." },
     };
+  }
+
+  // The retry sequence is authoritative. A number is mandatory (checked before this point), a new
+  // attempt must take the next number in the job's chain, and an attempt keeps the number it was
+  // created with. A restart may reuse its own attempt id, never another attempt's number.
+  const expected = expectedAttemptNumber(jobAttempts);
+  const number = Number(report.attempt_number);
+
+  if (existing) {
+    if (Number(existing.attempt_number) !== number) {
+      return refusal({
+        status: 409,
+        reason: "attempt_number_locked",
+        report,
+        expected: Number(existing.attempt_number),
+      });
+    }
+  } else {
+    const holder = jobAttempts.find((attempt) => Number(attempt?.attempt_number) === number);
+    if (holder && holder.attempt_id !== report.attempt_id) {
+      return refusal({ status: 409, reason: "attempt_number_in_use", report, expected });
+    }
+    if (number > expected) {
+      return refusal({ status: 409, reason: "attempt_number_out_of_sequence", report, expected });
+    }
+    if (number < expected) {
+      return refusal({ status: 409, reason: "out_of_order_report", report, expected });
+    }
   }
 
   const disposition = reportDisposition({ existing, incoming: report });
@@ -111,6 +180,13 @@ export function evaluateAttempt({
     heldCredits: ledger.held,
   });
   const restart = engineRestart({ existing, incoming: report });
+  // What the engine says happened to the finished video, and therefore whether a charge may settle.
+  const output = outputDisposition({ report });
+  const settlementGate = {
+    allowed: output.disposition === "complete",
+    disposition: output.disposition,
+    reason: output.reason,
+  };
   const reconcile =
     Boolean(job?.created_by_id) &&
     CHARGEABLE_KINDS.includes(job?.kind) &&
@@ -120,7 +196,7 @@ export function evaluateAttempt({
     job_id: report.job_id,
     project_id: job?.project_id ?? "",
     attempt_id: report.attempt_id,
-    attempt_number: report.attempt_number ?? ((job?.attempts ?? 0) || 1),
+    attempt_number: number,
     contract_version: report.contract_version,
     contract: report.contract,
     engine_version: report.engine_version,
@@ -143,7 +219,7 @@ export function evaluateAttempt({
     received_at: now ?? new Date().toISOString(),
   };
 
-  return { ok: true, record, report, reconcile, ledger, disposition, cost };
+  return { ok: true, record, report, reconcile, ledger, disposition, cost, settlementGate };
 }
 
 // Billing is only final once reconciliation has run, so it is written a second time from the rows
@@ -163,6 +239,8 @@ export function attemptResponse({ record, savedId = null, superseded = false, jo
       attempt_id: record.attempt_id,
       job_id: record.job_id,
       outcome: record.outcome,
+      attempt_number: record.attempt_number,
+      output_disposition: record.billing?.output_disposition ?? null,
       completeness: record.completeness,
       cost: record.cost,
       billing: record.billing,

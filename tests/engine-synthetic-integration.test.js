@@ -60,7 +60,13 @@ test("1. a synthetic engine registers with a machine id, and only that machine m
   advanceJob(world, "job-1", { worker_id: "synthetic-win-02" });
   const notYours = report(
     world,
-    telemetryPayload(world, { jobId: "job-1", attemptId: "a2", startedAt: "2026-12-29T12:00:00Z", completedAt: "2026-12-29T12:01:00Z" }),
+    telemetryPayload(world, {
+      jobId: "job-1",
+      attemptId: "a2",
+      attemptNumber: 1,
+      startedAt: "2026-12-29T12:00:00Z",
+      completedAt: "2026-12-29T12:01:00Z",
+    }),
   );
   assert.equal(notYours.status, 403);
   assert.equal(notYours.body.error, "job_not_yours");
@@ -109,14 +115,27 @@ test("3. a synthetic job reports status, retry chain and cancellation acknowledg
 
   const unknown = report(
     world,
-    telemetryPayload(world, { jobId: "job-99", attemptId: "a1", startedAt: "2026-12-29T12:00:00Z", completedAt: "2026-12-29T12:01:00Z" }),
+    telemetryPayload(world, {
+      jobId: "job-99",
+      attemptId: "a1",
+      attemptNumber: 1,
+      startedAt: "2026-12-29T12:00:00Z",
+      completedAt: "2026-12-29T12:01:00Z",
+    }),
   );
   assert.equal(unknown.status, 404);
   assert.equal(unknown.body.error, "unknown_job");
 
   const mismatched = report(
     world,
-    telemetryPayload(world, { jobId: "job-1", attemptId: "a1", projectId: "another-project", startedAt: "2026-12-29T12:00:00Z", completedAt: "2026-12-29T12:01:00Z" }),
+    telemetryPayload(world, {
+      jobId: "job-1",
+      attemptId: "a1",
+      attemptNumber: 1,
+      projectId: "another-project",
+      startedAt: "2026-12-29T12:00:00Z",
+      completedAt: "2026-12-29T12:01:00Z",
+    }),
   );
   assert.equal(mismatched.status, 422);
   assert.equal(mismatched.body.error, "project_mismatch");
@@ -179,7 +198,14 @@ test("6. telemetry is ingested, validated and never promoted beyond what was rep
   registerJob(world, { id: "job-1", status: "rendering", stage: "render" });
   const estimated = report(
     world,
-    telemetryPayload(world, { jobId: "job-1", attemptId: "a1", startedAt: "2026-12-29T12:00:00Z", completedAt: "2026-12-29T12:01:00Z", complete: false }),
+    telemetryPayload(world, {
+      jobId: "job-1",
+      attemptId: "a1",
+      attemptNumber: 1,
+      startedAt: "2026-12-29T12:00:00Z",
+      completedAt: "2026-12-29T12:01:00Z",
+      complete: false,
+    }),
   );
   assert.equal(estimated.status, 200);
   assert.equal(estimated.body.attempt.completeness.label, "partial");
@@ -323,31 +349,225 @@ test("10. operator diagnostics describe the whole lifecycle", () => {
   );
 });
 
-// Known constraint, asserted so it cannot drift silently ---------------------------------------
-test("a partial attempt avoids a charge only because the worker marks the job failed", () => {
+// FIX 1 — the retry sequence is authoritative --------------------------------------------------
+const T = (n) => `2026-12-29T13:0${n}:00.000Z`;
+
+// A job the worker claimed, with one credit held against it.
+function heldWorld() {
   const world = createSyntheticWorld();
   registerJob(world, { id: "job-1", status: "rendering", stage: "render" });
   simulateReconcile(world, world.jobs.get("job-1"));
+  return world;
+}
 
-  // The worker believes the delivery exists and marks the job completed.
-  advanceJob(world, "job-1", { status: "completed", progress: 100 });
-  const step = report(
+const attempt = (world, overrides = {}) =>
+  telemetryPayload(world, { jobId: "job-1", attemptId: "attempt-1", startedAt: T(1), completedAt: T(2), ...overrides });
+
+test("11. an attempt number is mandatory, and a malformed one is refused before anything is stored", () => {
+  const world = heldWorld();
+
+  const missing = report(world, attempt(world, { attemptId: "a1" }));
+  assert.equal(missing.status, 422);
+  assert.equal(missing.body.error, "invalid_report");
+  assert.ok(missing.body.errors.some((error) => error.code === "attempt_number_required"));
+
+  const zero = report(world, { ...attempt(world, { attemptId: "a2" }), attempt_number: 0 });
+  assert.equal(zero.status, 422);
+  assert.ok(zero.body.errors.some((error) => error.code === "attempt_number_invalid"));
+
+  const fractional = report(world, { ...attempt(world, { attemptId: "a3" }), attempt_number: 1.5 });
+  assert.equal(fractional.status, 422);
+  assert.ok(fractional.body.errors.some((error) => error.code === "attempt_number_invalid"));
+
+  assert.equal(world.attempts.length, 0, "a refused report stores nothing");
+  assert.equal(accountState(world.account).reserved, 1, "and moves no credit");
+});
+
+test("12. a new attempt must take the next number in the job's chain", () => {
+  const world = heldWorld();
+  const first = report(world, attempt(world, { attemptId: "attempt-1" }));
+  assert.equal(first.body.accepted, true);
+  assert.equal(first.body.attempt.attempt_number, 1);
+
+  const gap = report(world, attempt(world, { attemptId: "attempt-3", startedAt: T(3), completedAt: T(4) }));
+  assert.equal(gap.status, 409);
+  assert.equal(gap.body.reason, "attempt_number_out_of_sequence");
+  assert.equal(gap.body.expected_attempt_number, 2);
+
+  const reused = report(
     world,
-    telemetryPayload(world, {
-      jobId: "job-1",
-      attemptId: "attempt-1",
-      outcome: "partial",
-      startedAt: "2026-12-29T12:00:00Z",
-      completedAt: "2026-12-29T12:01:00Z",
-    }),
+    attempt(world, { attemptId: "attempt-9", attemptNumber: 1, startedAt: T(3), completedAt: T(4) }),
   );
+  assert.equal(reused.status, 409);
+  assert.equal(reused.body.reason, "attempt_number_in_use");
+
+  const next = report(world, attempt(world, { attemptId: "attempt-2", startedAt: T(3), completedAt: T(4) }));
+  assert.equal(next.body.accepted, true);
+  assert.equal(next.body.attempt.attempt_number, 2);
+
+  // The refusals left no trace: one attempt per number, in order.
+  assert.deepEqual(
+    world.attempts.map((stored) => stored.attempt_number),
+    [1, 2],
+  );
+});
+
+test("13. a replay is still recognised, and an attempt keeps the number it was created with", () => {
+  const world = heldWorld();
+  const payload = attempt(world);
+  report(world, payload);
+
+  const replay = report(world, payload);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.accepted, false);
+  assert.equal(replay.body.reason, "duplicate_report");
+  assert.equal(world.attempts.length, 1);
+
+  const renumbered = report(world, { ...payload, attempt_number: 2, started_at: T(3), completed_at: T(4) });
+  assert.equal(renumbered.status, 409);
+  assert.equal(renumbered.body.reason, "attempt_number_locked");
+  assert.equal(renumbered.body.expected_attempt_number, 1);
+});
+
+test("14. concurrent retries cannot both claim one number, and a charge is never doubled", () => {
+  const world = heldWorld();
+  report(world, attempt(world, { attemptId: "attempt-1" }));
+
+  // Two retries that would have been computed against the same snapshot: the first to be written
+  // owns number 2, and the other is refused rather than silently sharing it.
+  const winner = report(world, attempt(world, { attemptId: "attempt-2", startedAt: T(3), completedAt: T(4) }));
+  const loser = report(world, attempt(world, { attemptId: "attempt-3", attemptNumber: 2, startedAt: T(3), completedAt: T(4) }));
+  assert.equal(winner.body.accepted, true);
+  assert.equal(loser.status, 409);
+  assert.equal(loser.body.reason, "attempt_number_in_use");
+  assert.equal(world.attempts.filter((stored) => stored.job_id === "job-1").length, 2);
+
+  // A truly simultaneous pair is closed by a database unique index, which the entity layer does not
+  // offer; what the code guarantees regardless is that the money cannot move twice.
+  advanceJob(world, "job-1", { status: "completed", progress: 100 });
+  assert.equal(simulateReconcile(world, world.jobs.get("job-1")).action, "settle");
+  assert.equal(simulateReconcile(world, world.jobs.get("job-1")).action, "none");
+  assert.equal(accountState(world.account).spent, 1);
+});
+
+test("15. a restarted engine cannot reuse an old attempt or an old number", () => {
+  const world = heldWorld();
+  report(world, attempt(world, { attemptId: "attempt-1" }));
+
+  // The same attempt id after a restart on a new build is one attempt, marked as a restart.
+  const restart = report(
+    world,
+    attempt(world, { attemptId: "attempt-1", startedAt: T(3), completedAt: T(4), engineVersion: "rust-synthetic-0.2.0" }),
+  );
+  assert.equal(restart.body.accepted, true);
+  assert.equal(restart.body.attempt.restart_detected, true);
+  assert.equal(world.attempts.length, 1);
+
+  // A new id reusing number 1 is refused: a restart never resets the chain.
+  const reused = report(
+    world,
+    attempt(world, { attemptId: "attempt-2", attemptNumber: 1, startedAt: T(5), completedAt: T(6) }),
+  );
+  assert.equal(reused.status, 409);
+  assert.equal(reused.body.reason, "attempt_number_in_use");
+
+  const next = report(world, attempt(world, { attemptId: "attempt-2", startedAt: T(5), completedAt: T(6) }));
+  assert.equal(next.body.accepted, true);
+  assert.equal(next.body.attempt.attempt_number, 2);
+});
+
+// FIX 2 — only a verified finished output settles ----------------------------------------------
+test("16. a partial outcome cannot settle a completed job", () => {
+  const world = heldWorld();
+  advanceJob(world, "job-1", { status: "completed", progress: 100 });
+
+  const step = report(world, attempt(world, { outcome: "partial" }));
+  assert.equal(step.body.accepted, true);
+  assert.equal(step.body.attempt.output_disposition, "partial");
+  assert.equal(step.body.attempt.billing.chargeable, false);
+  assert.equal(step.body.attempt.billing.settlement_blocked, true);
+  assert.equal(step.body.attempt.billing.reconciliation, "release");
+  assert.equal(step.body.attempt.billing.state, "released");
+
+  const state = accountState(world.account);
+  assert.equal(state.spent, 0, "nothing is billed for a partial run");
+  assert.equal(state.reserved, 0, "the hold is released, not stranded");
+  assert.equal(state.balance, 5);
+});
+
+test("17. an unverified, interrupted or failed output is released, never billed", () => {
+  const unverified = heldWorld();
+  advanceJob(unverified, "job-1", { status: "completed", progress: 100 });
+  const noOutput = report(unverified, {
+    ...attempt(unverified),
+    output_duration_seconds: { value: null, kind: "unavailable" },
+  });
+  assert.equal(noOutput.body.attempt.output_disposition, "unverified");
+  assert.equal(noOutput.body.attempt.billing.reconciliation, "release");
+  assert.equal(accountState(unverified.account).spent, 0);
+
+  const interrupted = heldWorld();
+  advanceJob(interrupted, "job-1", { status: "completed", progress: 100 });
+  const stopped = report(interrupted, attempt(interrupted, { outcome: "cancelled" }));
+  assert.equal(stopped.body.attempt.output_disposition, "interrupted");
+  assert.equal(stopped.body.attempt.billing.reconciliation, "release");
+  assert.equal(accountState(interrupted.account).spent, 0);
+
+  const failed = heldWorld();
+  advanceJob(failed, "job-1", { status: "completed", progress: 100 });
+  const broken = report(failed, attempt(failed, { outcome: "failed" }));
+  assert.equal(broken.body.attempt.output_disposition, "failed");
+  assert.equal(broken.body.attempt.billing.reconciliation, "release");
+  assert.equal(accountState(failed.account).spent, 0);
+});
+
+test("18. a verified finished output is the only thing that settles a completed job", () => {
+  const world = heldWorld();
+  advanceJob(world, "job-1", { status: "completed", progress: 100 });
+
+  const step = report(world, attempt(world));
+  assert.equal(step.body.attempt.output_disposition, "complete");
+  assert.equal(step.body.attempt.billing.chargeable, true);
+  assert.equal(step.body.attempt.billing.settlement_blocked, false);
+  assert.equal(step.body.attempt.billing.reconciliation, "settle");
+  assert.equal(step.body.attempt.billing.settled_credits, 1);
+  assert.equal(accountState(world.account).spent, 1);
+});
+
+test("19. a settled outcome cannot be changed by a replay or a later report", () => {
+  const world = heldWorld();
+  advanceJob(world, "job-1", { status: "completed", progress: 100 });
+  const settled = attempt(world);
+  report(world, settled);
+  assert.equal(accountState(world.account).spent, 1);
+
+  const replay = report(world, settled);
+  assert.equal(replay.body.reason, "duplicate_report");
+
+  // A new attempt claiming a partial outcome on the settled job changes nothing.
+  const partial = report(world, attempt(world, { attemptId: "attempt-2", outcome: "partial", startedAt: T(3), completedAt: T(4) }));
+  assert.equal(partial.body.accepted, true);
+  assert.equal(partial.body.attempt.billing.reconciliation, "none");
+  assert.equal(partial.body.attempt.billing.state, "settled");
+
+  const state = accountState(world.account);
+  assert.equal(state.spent, 1, "no second charge");
+  assert.equal(state.refunded, 0, "and no refund");
+  assert.equal(world.rows.filter((row) => row.kind === "refund").length, 0);
+});
+
+// The guarantee no longer rests on the worker: telemetry alone refuses the charge -----------------
+test("a partial report on a completed job is not billed, whatever the worker believes", () => {
+  const world = heldWorld();
+
+  // The worker marks the delivery complete.
+  advanceJob(world, "job-1", { status: "completed", progress: 100 });
+  const step = report(world, attempt(world, { outcome: "partial" }));
 
   assert.equal(step.body.attempt.billing.partial, true);
   assert.equal(step.body.attempt.billing.chargeable, false);
-  // The job is the authority for money, so reconciliation still settles. A partial run is only free
-  // when worker API v5 records the job as failed; telemetry alone cannot prevent the settlement.
-  assert.equal(step.body.attempt.billing.reconciliation, "settle");
-  assert.equal(accountState(world.account).balance, 4);
+  assert.equal(step.body.attempt.billing.reconciliation, "release");
+  assert.equal(accountState(world.account).balance, 5);
 });
 
 // Security ------------------------------------------------------------------------------------

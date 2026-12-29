@@ -119,14 +119,28 @@ test("retry numbering follows the reports and their order", () => {
   assert.deepEqual(chain.map((entry) => entry.attempt_number), [1, 2]);
 });
 
-test("only completed attempts on completed jobs are chargeable", () => {
+test("only a completed attempt with a verified final output is chargeable", () => {
   const completed = attemptBillingView({
-    attempt: { outcome: "completed" },
+    attempt: {
+      outcome: "completed",
+      fields: { output_duration_seconds: { value: 42, kind: "measured" } },
+    },
     job: { status: "completed" },
     ledger: { held: 3, charged: 0, refunded: 0 },
   });
   assert.equal(completed.chargeable, true);
+  assert.equal(completed.output_disposition, "complete");
   assert.equal(completed.state, "held");
+
+  // A completion that carries no finished output is not a delivery, so it cannot settle.
+  const unverified = attemptBillingView({
+    attempt: { outcome: "completed" },
+    job: { status: "completed" },
+    ledger: { held: 3, charged: 0, refunded: 0 },
+  });
+  assert.equal(unverified.chargeable, false);
+  assert.equal(unverified.output_disposition, "unverified");
+  assert.equal(unverified.state, "held");
 
   const failed = attemptBillingView({
     attempt: { outcome: "failed" },

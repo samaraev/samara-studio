@@ -115,7 +115,13 @@ export const FIELD_SPECS = [
     paths: ["error_category", "error.category", "result.error_category"],
   },
   { key: "error_message", group: "outcome", type: "text", max: 1000, paths: ["error_message", "error.message"] },
-  { key: "attempt_number", group: "retry", type: "number", paths: ["attempt_number", "retry.attempt_number"] },
+  {
+    key: "attempt_number",
+    group: "retry",
+    type: "number",
+    required: true,
+    paths: ["attempt_number", "retry.attempt_number"],
+  },
   { key: "max_attempts", group: "retry", type: "number", paths: ["max_attempts", "retry.max_attempts"] },
   {
     key: "previous_attempt_id",

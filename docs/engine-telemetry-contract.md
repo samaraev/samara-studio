@@ -146,7 +146,7 @@ Error categories: `source_download`, `source_invalid`, `transcription`, `vision`
 
 | Key | Type | Accepted paths |
 |---|---|---|
-| `attempt_number` | number | `attempt_number`, `retry.attempt_number` |
+| `attempt_number` | number (required, integer ≥ 1) | `attempt_number`, `retry.attempt_number` |
 | `max_attempts` | number | `max_attempts`, `retry.max_attempts` |
 | `previous_attempt_id` | text | `previous_attempt_id`, `retry.previous_attempt_id` |
 

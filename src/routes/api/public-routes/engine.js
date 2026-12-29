@@ -117,11 +117,19 @@ export const Route = createFileRoute("/api/public-routes/engine")({
             ),
           );
           const existing = existingRows[0] ?? null;
+          // The job's own attempt chain decides which number a new attempt may take.
+          const jobAttempts = asItems(
+            await base44.entities.ProcessingAttempt.filter(
+              { job_id: report.job_id },
+              { sort: "-attempt_number", limit: 50 },
+            ),
+          );
           const settings = await readSettings(base44);
           const evaluation = evaluateAttempt({
             report,
             job,
             existing,
+            jobAttempts,
             settings,
             ledgerRows: await jobLedgerRows(base44, job.created_by_id, job.id),
             pinned: pinned ?? "",
@@ -140,7 +148,13 @@ export const Route = createFileRoute("/api/public-routes/engine")({
           // Billing: only a job that already reached a terminal state can move credits, and the
           // reconciliation decides that from the job, never from the report.
           const reconciliation = evaluation.reconcile
-            ? await reconcileJob({ service: base44, settings, job, actorEmail: "engine" })
+            ? await reconcileJob({
+                service: base44,
+                settings,
+                job,
+                actorEmail: "engine",
+                settlementGate: evaluation.settlementGate,
+              })
             : null;
           const ledgerAfter =
             reconciliation?.action && reconciliation.action !== "none"

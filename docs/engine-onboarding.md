@@ -138,6 +138,11 @@ released rather than settled.
 | `200 {accepted: false, duplicate: true}` | This exact report already arrived | Stop. It was counted once |
 | `200 {accepted: false, stale: true}` | An older report for the same attempt | Stop. The newer one stands |
 | `409 attempt_outcome_locked` | The attempt already has a terminal outcome | Use a **new** `attempt_id` for new work |
+| `409 attempt_number_in_use` | Another attempt on this job already owns that number | Send the number in `expected_attempt_number` |
+| `409 attempt_number_out_of_sequence` | The number skips ahead of the job's chain | Send the number in `expected_attempt_number` |
+| `409 out_of_order_report` | The number is behind the chain and unused | Send the next number, not an old one |
+| `409 attempt_number_locked` | The attempt exists under a different number | Keep the number the attempt was created with |
+| `422 invalid_report` with `attempt_number_required` | No `attempt_number` was sent | Send the integer for this attempt |
 | `422 invalid_report` | Shape or contract version refused; `errors[]` names the fields | Fix the payload. Nothing was stored |
 | `422 project_mismatch` | The `project_id` is not the job's project | Send the job's project, or omit it |
 | `403 engine_not_authorised` | `engine_id` does not match the pinned machine | Fix the machine id |
@@ -149,8 +154,13 @@ released rather than settled.
 ## 6. Retries and restarts
 
 - A retry is a **new** `attempt_id` with `attempt_number` incremented and `previous_attempt_id` set.
+- `attempt_number` is mandatory and is validated against the job's chain: the first attempt of a job
+  is `1`, every later attempt is exactly one more than the highest number Base44 already holds. A
+  missing number, a number another attempt owns, or a number that skips ahead is refused with the
+  expected value in `expected_attempt_number`. An attempt keeps the number it was created with.
 - A crash mid-attempt, followed by a restart on the same work, keeps the same `attempt_id`: Base44
-  records `restart_detected` and never bills twice.
+  records `restart_detected` and never bills twice. A restart does **not** reset the numbering: new
+  work after a restart continues the chain, and reusing an old number under a new id is refused.
 - Never resend a finished report with a new `completed_at` to "correct" it: that is a stale or locked
   report, not a correction. Send a new attempt instead.
 

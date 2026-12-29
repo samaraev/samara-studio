@@ -105,6 +105,7 @@ export function partialPolicy() {
   return {
     charged: false,
     reason: "A job that produced no delivery is not charged.",
+    settlement: "A completed job settles only on a verified final output; a partial, interrupted or unverified outcome releases the hold instead.",
     followUp: "An operator may post an adjustment for partial usage once the engine reports it.",
   };
 }

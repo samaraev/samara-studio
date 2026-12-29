@@ -42,7 +42,21 @@ export function jobCost({ settings, job, heldCredits = 0 }) {
   });
 }
 
-export async function reconcileJob({ service, settings, job, actorEmail }) {
+// Why a hold was released instead of settled. Kept next to the ledger write so the customer's
+// transaction history explains itself.
+const RELEASE_REASONS = {
+  partial: "partial output",
+  interrupted: "interrupted output",
+  failed: "failed output",
+  unverified: "final output not confirmed",
+  unknown: "outcome not reported",
+};
+
+function releaseReason(disposition) {
+  return RELEASE_REASONS[disposition] ?? "no verified final output";
+}
+
+export async function reconcileJob({ service, settings, job, actorEmail, settlementGate = null }) {
   const userId = job?.created_by_id;
   if (!userId || !job?.id) return { jobId: job?.id ?? "", action: "none", reason: "no_owner" };
 
@@ -70,6 +84,30 @@ export async function reconcileJob({ service, settings, job, actorEmail }) {
   const enforce = settings?.enforce_token_balance === true;
   if (!enforce && (decision.action === "hold" || decision.action === "settle")) {
     return { jobId: job.id, action: "none", reason: "credits_disabled" };
+  }
+
+  // A completed job is not proof of a finished video. When the engine reported a partial, interrupted
+  // or unverified outcome, the hold is released instead of settled, so nothing is billed for output
+  // that is not the delivered video. A job that already settled is never reached here: the decision
+  // above returns `already_charged`, so a later report cannot refund a settled outcome.
+  if (decision.action === "settle" && settlementGate && settlementGate.allowed === false) {
+    if (!held) return { jobId: job.id, action: "none", reason: settlementGate.reason };
+    const result = await releaseHold({
+      service,
+      userId,
+      credits: held,
+      refId: job.id,
+      note: `Released: ${releaseReason(settlementGate.disposition)}`,
+    });
+    return {
+      jobId: job.id,
+      action: "release",
+      reason: settlementGate.reason,
+      credits: held,
+      ok: result.ok === true,
+      duplicate: result.duplicate === true,
+      refused: result.ok ? "" : result.reason,
+    };
   }
 
   if (decision.action === "hold") {

@@ -11,8 +11,8 @@ The exit criteria in `ENGINE-INTEGRATION-TEST-PLAN.md` are still open.
 
 | Command | Result |
 |---|---|
-| `node --test tests/*.test.js` | **248 tests, 248 passing, 0 failing** (233 before this work, +15 new) |
-| `node --test tests/engine-synthetic-integration.test.js` | **15 of 15 passing** |
+| `node --test tests/*.test.js` | **257 tests, 257 passing, 0 failing** (248 before the hardening pass, +9 new) |
+| `node --test tests/engine-synthetic-integration.test.js` | **24 of 24 passing** |
 | `npm run build` | **clean**, no errors |
 | `POST /api/public-routes/engine` with an invalid token | **401** `{"error":"unauthorized"}` (301 ms) |
 | `POST /api/public-routes/engine` with no token | **401** `{"error":"unauthorized"}` (62 ms) |
@@ -75,17 +75,19 @@ queued job has none.
 - **New** `tests/engine-synthetic-integration.test.js`: 15 tests over the ten requirements plus three
   security and drift guards.
 - **New** `ENGINE-INTEGRATION-TEST-PLAN.md`, `docs/engine-onboarding.md`, this file.
+- **Hardened** (section 8): `src/lib/engine/ingest.js`, `src/lib/engine/attempts.js`,
+  `src/lib/commerce/reconcile.server.js`, the endpoint's attempt path and the synthetic world —
+  mandatory attempt numbering and a settlement gate that requires a verified final output. 9 tests
+  added to `tests/engine-synthetic-integration.test.js`, 1 updated in `tests/engine-attempts.test.js`.
 
 Worker API v5 was not opened. `tests/engine-synthetic-integration.test.js` asserts that it holds no
 ingestion, telemetry-contract or attempt references.
 
 ## 5. Findings
 
-**a. Retry numbering depends on the engine sending `attempt_number`.**
-When a report omits it, the stored number falls back to the job's `attempts` counter, which is the
-same value for every attempt of one job, so a retry chain can read 1, 1, 1. The fixture sends
-`attempt_number`, which is what the onboarding procedure now instructs. Recommendation: keep sending
-it, and let the worker's counter be the fallback only.
+**a. Retry numbering (fixed in the hardening pass, section 9).**
+The number is now mandatory and validated against the job's chain, so the fallback to the worker's
+counter no longer exists and a chain cannot read 1, 1, 1.
 
 **b. Machine pinning is checked before the report is parsed.**
 A malformed report carrying a foreign `engine_id` returns `403 engine_not_authorised`, not `422`. That
@@ -97,15 +99,10 @@ A completed attempt cannot be rewritten as failed: `409 attempt_outcome_locked`.
 terminal outcome must use a new `attempt_id`. This is what prevents a "correction" from turning a
 settled job into a refund.
 
-**d. A partial attempt is only free because the worker marks the job failed.**
-Money follows the job, not the report. If a job is marked `completed` and the engine then reports
-`partial`, reconciliation still settles the hold, while the attempt's own billing view says
-`chargeable: false`. The two are consistent (the attempt is not chargeable; the job was), but the
-guarantee "a partial run is never billed" holds only because worker API v5 records a partial run as
-failed. That behaviour lives in the worker, is out of scope here, and is now asserted explicitly in
-`a partial attempt avoids a charge only because the worker marks the job failed` so it cannot drift
-silently. Recommendation: keep that worker rule, and treat a `partial` outcome on a `completed` job as
-an operator-visible anomaly.
+**d. Partial output on a completed job (fixed in the hardening pass, section 9).**
+This used to settle because money followed the job. Settlement now requires the engine's own verified
+final output, so a `partial`, `interrupted` or `unverified` outcome releases the hold even when the
+worker marked the job completed. The guarantee no longer depends on the worker's own rule.
 
 **e. The accepted path over HTTP is untested by this run.**
 Everything above runs the same decision code the endpoint runs, but not through the endpoint. Only
@@ -136,7 +133,59 @@ Confirmed by a live read at the end of the run: worker `samara-win-01` **paused*
 database, project `test 1` untouched. No payment provider was contacted, no retention run was
 executed, and the synthetic run created no database record of any kind.
 
-## 8. Next step
+## 8. Hardening pass, before the first real client
+
+Applied 29 December 2026, 17:44 Europe/Moscow, on the synthetic path only. Worker API v5, the engine
+authentication (token, constant-time comparison, `ENGINE_ID` pinning) and the endpoint's action set are
+unchanged.
+
+### Fix 1 — attempt numbering is mandatory and authoritative
+
+- `attempt_number` is now a required contract field. A report without it, or with a non-integer or a
+  number below 1, is refused with `422 invalid_report` and `attempt_number_required` /
+  `attempt_number_invalid`. Nothing is stored.
+- The number is validated against the job's own chain: expected is one more than the highest number
+  already stored for that job.
+  - a number another attempt owns → `409 attempt_number_in_use`
+  - a number that skips ahead → `409 attempt_number_out_of_sequence`
+  - a number behind the chain and unused → `409 out_of_order_report`
+  - an existing attempt reported under a different number → `409 attempt_number_locked`
+- Every refusal carries `expected_attempt_number`, so a client can correct itself instead of guessing.
+- A restart does not reset the chain: the same `attempt_id` after a restart is one attempt marked
+  `restart_detected`, while an old number under a new id is refused.
+- Idempotent replay is preserved and is checked **before** the sequence: a byte-identical replay of an
+  old attempt still returns `200 duplicate_report` rather than looking out of sequence.
+
+### Fix 2 — a completed job alone can no longer settle
+
+- New `outputDisposition` distinguishes `complete`, `partial`, `interrupted`, `failed`, `unverified`
+  and `unknown`. `complete` means the engine reported outcome `completed` **and** a measured output
+  duration above zero.
+- Settlement now requires `complete`. `reconcileJob` takes a `settlementGate`; when a completed job's
+  gate is closed, the hold is released (`released: partial output`, `interrupted output`,
+  `failed output`, `final output not confirmed`) instead of charged.
+- A job that already settled is untouched: reconciliation returns `already_charged`, so a later or
+  duplicate report can neither re-charge nor refund it. Asserted directly.
+- The attempt record and the engine response both carry `output_disposition` and
+  `billing.settlement_blocked`, so the operator and the client see why nothing was charged.
+
+### Remaining limitations
+
+- **A true simultaneous double-claim is not closed in code.** Two reports computed against the same
+  snapshot can both pass the sequence check; a database unique index on (job, attempt_number) would be
+  the real guard, and the entity layer does not offer one. What is guaranteed regardless is that the
+  money cannot move twice: the settlement key makes a second charge a no-op. Test 14 asserts both
+  halves.
+- The gate reads the output duration as the evidence of a delivery. An engine that reports a measured
+  output duration for a file it did not actually upload would still settle; the upload itself is
+  verified by worker API v5, not here.
+- Releasing on `unverified` means an honest engine that omits `output_duration_seconds` is not paid for
+  a job it did finish. That is deliberate: the contract already requires the field for a measured cost,
+  and the alternative is billing on a word.
+- Still unproven: any real Rust client, the accepted path over HTTPS with a valid token, and concurrent
+  reports against the real database.
+
+## 9. Next step
 
 Create one synthetic customer and one synthetic job, connect an isolated client on a non-production
 machine following `docs/engine-onboarding.md`, and record the seven checklist items here. Until then,
