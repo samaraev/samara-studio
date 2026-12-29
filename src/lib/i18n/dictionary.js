@@ -2,6 +2,7 @@
 // Add a key once, then reference it with t("key") — never hardcode copy in components.
 
 import { engineCredentialsEn, engineCredentialsRu } from "@/lib/i18n/engine-credentials";
+import { reviewEn, reviewRu } from "@/lib/i18n/review";
 
 export const LANGUAGES = [
   { code: "en", label: "English", short: "EN" },
@@ -605,6 +606,7 @@ export const dictionary = {
     "preferences.note": "New videos start with these settings. The local machine uses them when it plans the cut.",
 
     ...engineCredentialsEn,
+    ...reviewEn,
   },
 
   ru: {
@@ -1203,6 +1205,7 @@ export const dictionary = {
     "preferences.note": "Новые видео начинаются с этих настроек. Локальная машина использует их при планировании монтажа.",
 
     ...engineCredentialsRu,
+    ...reviewRu,
   },
 };
 

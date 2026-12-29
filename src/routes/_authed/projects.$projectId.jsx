@@ -203,6 +203,11 @@ function VideoPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Button asChild size="sm" className="gap-1.5">
+              <Link to="/review/$projectId" params={{ projectId }}>
+                <Sparkles className="h-3.5 w-3.5" /> {t("review.title")}
+              </Link>
+            </Button>
             <Button asChild size="sm" variant="outline" className="gap-1.5">
               <Link to="/editor/$projectId" params={{ projectId }}>
                 <Film className="h-3.5 w-3.5" /> {t("delivery.advanced")}

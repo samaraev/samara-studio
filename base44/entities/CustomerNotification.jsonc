@@ -1,0 +1,150 @@
+{
+  "name": "CustomerNotification",
+  "type": "object",
+  "properties": {
+    "user_id": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "account_created",
+        "upload_confirmed",
+        "upload_failed",
+        "processing_started",
+        "analysis_completed",
+        "review_required",
+        "revision_received",
+        "revision_completed",
+        "render_completed",
+        "delivery_available",
+        "processing_failed",
+        "credit_refund",
+        "order_status"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "red",
+        "blue",
+        "purple",
+        "yellow",
+        "purple",
+        "green",
+        "green",
+        "green",
+        "red",
+        "blue",
+        "gray"
+      ]
+    },
+    "lang": {
+      "type": "string",
+      "default": "en"
+    },
+    "title": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "project_id": {
+      "type": "string"
+    },
+    "project_name": {
+      "type": "string"
+    },
+    "link": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "unread",
+        "read"
+      ],
+      "enumColors": [
+        "yellow",
+        "gray"
+      ],
+      "default": "unread"
+    },
+    "channel": {
+      "type": "string",
+      "enum": [
+        "in_app",
+        "email"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "default": "in_app"
+    },
+    "email_status": {
+      "type": "string",
+      "enum": [
+        "not_requested",
+        "pending_provider",
+        "sent",
+        "skipped",
+        "failed"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "green",
+        "gray",
+        "red"
+      ],
+      "default": "not_requested"
+    },
+    "dedupe_key": {
+      "type": "string"
+    },
+    "read_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "user_id",
+    "kind",
+    "dedupe_key"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "email": "phil.samaraev@gmail.com"
+          }
+        }
+      ]
+    },
+    "create": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    }
+  }
+}

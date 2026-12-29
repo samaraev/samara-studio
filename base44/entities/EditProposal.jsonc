@@ -1,0 +1,165 @@
+{
+  "name": "EditProposal",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string"
+    },
+    "version": {
+      "type": "number"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "awaiting_review",
+        "approved",
+        "superseded",
+        "rejected"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "gray",
+        "red"
+      ],
+      "default": "awaiting_review"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "engine",
+        "test_worker",
+        "manual"
+      ],
+      "enumColors": [
+        "green",
+        "yellow",
+        "gray"
+      ],
+      "default": "engine"
+    },
+    "contract_version": {
+      "type": "number",
+      "default": 2
+    },
+    "engine_ref": {
+      "type": "string"
+    },
+    "simulated": {
+      "type": "boolean",
+      "default": false
+    },
+    "fps": {
+      "type": "number",
+      "default": 30
+    },
+    "duration_frames": {
+      "type": "number"
+    },
+    "hook": {
+      "type": "object"
+    },
+    "hook_alternatives": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "removed": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "captions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "summary": {
+      "type": "object"
+    },
+    "stats": {
+      "type": "object"
+    },
+    "capabilities": {
+      "type": "object"
+    },
+    "preview_uri": {
+      "type": "string"
+    },
+    "preview_is_simulated": {
+      "type": "boolean",
+      "default": false
+    },
+    "unsupported": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "fingerprint": {
+      "type": "string"
+    },
+    "idempotency_key": {
+      "type": "string"
+    },
+    "revision_of": {
+      "type": "string"
+    },
+    "approved_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "approved_by_email": {
+      "type": "string"
+    },
+    "superseded_by": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project_id",
+    "version",
+    "status"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "email": "phil.samaraev@gmail.com"
+          }
+        }
+      ]
+    },
+    "create": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    }
+  }
+}

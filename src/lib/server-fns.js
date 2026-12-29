@@ -52,8 +52,38 @@ export const listWorkspace = createServerFn({ method: "GET" })
       currency: settings.currency,
     });
 
+    // Customer-facing extras: what is waiting for review, what happened lately, what was bought.
+    const projectIds = projects.map((project) => project.id);
+    const [proposalPage, notificationPage, orderPage] = await Promise.all([
+      projectIds.length
+        ? service.entities.EditProposal.filter(
+            { project_id: { $in: projectIds }, status: "awaiting_review" },
+            { limit: 40 },
+          )
+        : Promise.resolve({ items: [] }),
+      service.entities.CustomerNotification.filter(
+        { user_id: context.user.id },
+        { sort: "-created_date", limit: 8 },
+      ),
+      service.entities.Order.filter({ user_id: context.user.id }, { sort: "-created_date", limit: 5 }),
+    ]);
+    const pendingReview = asItems(proposalPage);
+    const notifications = asItems(notificationPage);
+    const orders = asItems(orderPage);
+    const { notifyCustomer } = await import("@/lib/notifications/notify");
+    await notifyCustomer({
+      service,
+      kind: "account_created",
+      user: { id: context.user.id, email: context.user.email },
+      lang: context.user.language ?? "en",
+      dedupeId: context.user.id,
+    }).catch(() => null);
+
     return {
       projects,
+      pendingReview,
+      notifications,
+      orders,
       jobs,
       worker: isAdmin ? workerRecord : workerSummary(workerRecord),
       isAdmin,
@@ -112,6 +142,25 @@ export const getProjectWorkspace = createServerFn({ method: "GET" })
         jobs: terminalJobs,
         actorEmail: context.user.email,
       }).catch(() => null);
+      // Terminal jobs notify once per job, deduplicated on the job id.
+      const { notifyCustomer } = await import("@/lib/notifications/notify");
+      for (const job of terminalJobs.slice(0, 5)) {
+        const kind =
+          job.status === "completed" && (job.result_uri || job.output_key)
+            ? job.kind === "final_render"
+              ? "delivery_available"
+              : "render_completed"
+            : "processing_failed";
+        await notifyCustomer({
+          service: context.getBase44().asServiceRole,
+          kind,
+          user: { id: context.user.id, email: context.user.email },
+          projectId: project.id,
+          projectName: project.name,
+          lang: project.language ?? "en",
+          dedupeId: job.id,
+        }).catch(() => null);
+      }
     }
     return {
       project,
@@ -259,7 +308,7 @@ export const registerMedia = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
-    await getOwnedProject(base44, data.projectId);
+    const ownerProject = await getOwnedProject(base44, data.projectId);
     const asset = await base44.entities.MediaAsset.create({
       project_id: data.projectId,
       name: data.name,
@@ -277,6 +326,17 @@ export const registerMedia = createServerFn({ method: "POST" })
       analysis_version: (data.silences ?? []).length || (data.scene_cuts ?? []).length ? 1 : 0,
       status: "ready",
     });
+    const { notifyCustomer } = await import("@/lib/notifications/notify");
+    await notifyCustomer({
+      service: context.getBase44().asServiceRole,
+      kind: "upload_confirmed",
+      user: { id: context.user.id, email: context.user.email },
+      projectId: data.projectId,
+      projectName: ownerProject.name,
+      lang: ownerProject.language ?? "en",
+      dedupeId: asset.id,
+      vars: { file: data.name },
+    }).catch(() => null);
     return asset;
   });
 
@@ -327,6 +387,19 @@ export const queueRenderJob = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
     const project = await getOwnedProject(base44, data.projectId);
+    // Approval gates the final render. A proposal waiting for review blocks it, so an
+    // unapproved cut can never be rendered and billed.
+    if (data.kind === "final_render") {
+      const pendingProposals = asItems(
+        await context.getBase44().asServiceRole.entities.EditProposal.filter(
+          { project_id: project.id, status: "awaiting_review" },
+          { limit: 1 },
+        ),
+      );
+      if (pendingProposals.length) {
+        throw new Error("Approve the edit proposal before rendering the final video.");
+      }
+    }
     const recent = asItems(
       await base44.entities.RenderJob.filter({ project_id: project.id }, { sort: "-created_date", limit: 10 }),
     );
@@ -433,6 +506,16 @@ export const queueRenderJob = createServerFn({ method: "POST" })
     await base44.entities.Project.update(project.id, {
       status: data.kind === "ai_edit" ? "analysing" : "rendering",
     });
+    const { notifyCustomer } = await import("@/lib/notifications/notify");
+    await notifyCustomer({
+      service,
+      kind: "processing_started",
+      user: { id: context.user.id, email: context.user.email },
+      projectId: project.id,
+      projectName: project.name,
+      lang: project.language ?? "en",
+      dedupeId: job.id,
+    }).catch(() => null);
     return job;
   });
 
@@ -644,6 +727,16 @@ export const runTestWorkerStep = createServerFn({ method: "POST" })
         duration_frames: durationFrames,
         note: "Deterministic demo cut produced by the labelled test worker.",
       });
+      // The test worker produces a clearly labelled simulated proposal so the review flow
+      // can be exercised end to end without the real engine.
+      const { recordProposal } = await import("@/lib/review/proposals.server");
+      await recordProposal({
+        service: base44,
+        project,
+        edl,
+        source: "test_worker",
+        simulated: true,
+      }).catch(() => null);
       const next = await base44.entities.RenderJob.update(job.id, {
         ...worker,
         status: "uploading",

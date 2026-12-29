@@ -1,0 +1,110 @@
+{
+  "name": "RevisionRequest",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string"
+    },
+    "proposal_id": {
+      "type": "string"
+    },
+    "proposal_version": {
+      "type": "number"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "hook",
+        "restore",
+        "captions",
+        "free_text"
+      ],
+      "enumColors": [
+        "purple",
+        "blue",
+        "yellow",
+        "gray"
+      ]
+    },
+    "text": {
+      "type": "string"
+    },
+    "target_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "submitted",
+        "in_progress",
+        "applied",
+        "rejected"
+      ],
+      "enumColors": [
+        "yellow",
+        "blue",
+        "green",
+        "red"
+      ],
+      "default": "submitted"
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "language": {
+      "type": "string",
+      "default": "en"
+    },
+    "idempotency_key": {
+      "type": "string"
+    },
+    "instruction": {
+      "type": "object"
+    },
+    "resolution_proposal_id": {
+      "type": "string"
+    },
+    "resolved_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project_id",
+    "proposal_id",
+    "kind"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "email": "phil.samaraev@gmail.com"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "email": "phil.samaraev@gmail.com"
+      }
+    }
+  }
+}

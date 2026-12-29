@@ -96,6 +96,31 @@ function DashboardPage() {
           </span>
         </div>
 
+        {data?.pendingReview?.length ? (
+          <section className="mt-5 rounded-lg border border-primary/25 bg-primary/[0.06] p-3">
+            <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-primary/90">
+              {lang === "ru" ? "Ждёт вашей проверки" : "Waiting for your review"}
+            </p>
+            <ul className="mt-2 space-y-1.5">
+              {data.pendingReview.slice(0, 4).map((proposal) => (
+                <li key={proposal.id} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-[12px]">
+                    {data.projectNames?.[proposal.project_id] || proposal.project_id}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground mono-num">
+                    {lang === "ru" ? `версия ${proposal.version}` : `version ${proposal.version}`}
+                  </span>
+                  <Button asChild size="sm" variant="outline" className="h-7 gap-1 px-2 text-[11px]">
+                    <Link to="/review/$projectId" params={{ projectId: proposal.project_id }}>
+                      {lang === "ru" ? "Проверить" : "Review"}
+                    </Link>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_280px]">
           <div>
             <div className="flex items-center gap-1 border-b hairline pb-2">
@@ -208,6 +233,68 @@ function DashboardPage() {
               ) : (
                 <p className="mt-2 text-[11px] text-muted-foreground">{t("dashboard.activity.empty")}</p>
               )}
+            </div>
+
+            <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">
+              <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                {t("review.notifications.title")}
+              </p>
+              {data?.notifications?.length ? (
+                <ul className="mt-3 space-y-2">
+                  {data.notifications.slice(0, 4).map((item) => (
+                    <li key={item.id} className="flex gap-2">
+                      <span
+                        className={cn(
+                          "mt-1 h-1.5 w-1.5 shrink-0 rounded-full",
+                          item.status === "unread" ? "bg-primary" : "bg-white/15",
+                        )}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-[11.5px] font-medium leading-snug">{item.title}</p>
+                        <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted-foreground">{item.body}</p>
+                        {item.project_id ? (
+                          <Link
+                            to="/review/$projectId"
+                            params={{ projectId: item.project_id }}
+                            className="text-[10.5px] text-primary hover:underline"
+                          >
+                            {lang === "ru" ? "Открыть проверку" : "Open review"}
+                          </Link>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-[11px] text-muted-foreground">{t("review.notifications.empty")}</p>
+              )}
+            </div>
+
+            <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">
+              <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                {lang === "ru" ? "Последние заказы" : "Recent orders"}
+              </p>
+              {data?.orders?.length ? (
+                <ul className="mt-3 space-y-2">
+                  {data.orders.map((order) => (
+                    <li key={order.id} className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate text-[11.5px]">
+                        {order.plan_name || order.plan_code || order.tokens}
+                      </span>
+                      <span className="shrink-0 text-[10.5px] text-muted-foreground mono-num">
+                        {((order.total_cents ?? 0) / 100).toFixed(2)} {order.currency}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  {lang === "ru" ? "Заказов пока нет." : "No orders yet."}
+                </p>
+              )}
+              <Button asChild size="sm" variant="outline" className="mt-3 w-full gap-1.5">
+                <Link to="/billing">{t("nav.billing")}</Link>
+              </Button>
             </div>
 
             <div className="rounded-lg border border-primary/20 bg-primary/[0.06] p-4">

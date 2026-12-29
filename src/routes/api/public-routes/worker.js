@@ -925,6 +925,21 @@ export const Route = createFileRoute("/api/public-routes/worker")({
               duration_frames: durationFrames,
               note: `Produced on ${workerId} by the local processing machine.`,
             });
+
+            // An AI edit becomes a versioned proposal the customer reviews and approves.
+            // Only the record write is added here: authentication, claiming and the job
+            // lifecycle are untouched.
+            if (job.kind === "ai_edit") {
+              const { recordProposal } = await import("@/lib/review/proposals.server");
+              await recordProposal({
+                service: base44,
+                project,
+                edl,
+                source: "engine",
+                engineRef: workerId,
+                simulated: false,
+              }).catch(() => null);
+            }
           } else if (job.kind === "ai_edit") {
             return json({ error: "edl_required", message: "An AI edit must return its EDL." }, 422);
           }
