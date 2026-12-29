@@ -159,7 +159,7 @@
         },
         {
           "user_condition": {
-            "role": "admin"
+            "email": "phil.samaraev@gmail.com"
           }
         }
       ]
@@ -174,14 +174,14 @@
         },
         {
           "user_condition": {
-            "role": "admin"
+            "email": "phil.samaraev@gmail.com"
           }
         }
       ]
     },
     "delete": {
       "user_condition": {
-        "role": "admin"
+        "email": "phil.samaraev@gmail.com"
       }
     }
   }
