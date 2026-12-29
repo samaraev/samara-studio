@@ -197,20 +197,24 @@ export const createProject = createServerFn({ method: "POST" })
       : normaliseSettings({}, { presetId });
     const fps = 30;
     const name = (data.name || "").trim() || "Untitled project";
-    const edl = createEmptyEdl({ name, aspectRatio: data.aspect_ratio, fps, mode: data.mode });
+    // One aspect for the canvas, the EDL and the stored preference.
+    const aspect = data.edit_settings ? settings.video.aspect : data.aspect_ratio;
+    const edl = createEmptyEdl({ name, aspectRatio: aspect, fps, mode: data.mode });
     edl.meta = { mode: data.mode, captionLanguage: data.language };
     const { timeline, report } = samaraToFreecut(edl, { name });
     const project = await base44.entities.Project.create({
       name,
       mode: data.mode,
-      preset: data.preset,
-      edit_settings: data.edit_settings,
+      preset: presetId,
+      edit_settings: settings,
+      settings_version: 1,
+      settings_updated_at: new Date().toISOString(),
       status: "draft",
-      aspect_ratio: data.aspect_ratio,
+      aspect_ratio: aspect,
       content_type: data.content_type,
       language: data.language,
-      width: ASPECT_PRESETS[data.aspect_ratio].width,
-      height: ASPECT_PRESETS[data.aspect_ratio].height,
+      width: ASPECT_PRESETS[aspect].width,
+      height: ASPECT_PRESETS[aspect].height,
       fps,
       duration_frames: 0,
       duration_seconds: 0,
