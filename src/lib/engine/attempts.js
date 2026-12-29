@@ -19,6 +19,18 @@ export function isTerminalOutcome(outcome) {
 export const OUTPUT_DISPOSITIONS = ["complete", "partial", "interrupted", "failed", "unverified", "unknown"];
 
 export function outputDisposition({ report = null, attempt = null } = {}) {
+  // A recorded verdict (engine declaration plus the storage check that was run at ingestion) is the
+  // authority. Recomputing from the outcome alone would quietly upgrade an unverified output.
+  const recorded = attempt?.evidence ?? report?.evidence ?? null;
+  if (recorded?.disposition) {
+    return {
+      disposition: recorded.disposition,
+      verified: recorded.verified === true,
+      reason: recorded.reason ?? "recorded_evidence",
+      stage: recorded.reached ?? null,
+    };
+  }
+
   const source = report ?? attempt ?? {};
   const fields = source.fields ?? source.telemetry ?? {};
   const output = fields.output_duration_seconds ?? null;
@@ -37,9 +49,11 @@ export function outputDisposition({ report = null, attempt = null } = {}) {
 }
 
 // The authoritative retry sequence for one job: one more than the highest number already stored.
+// A record rejected by a lost race never occupied its number, so it does not advance the chain.
 export function expectedAttemptNumber(attempts = []) {
   let highest = 0;
   for (const attempt of attempts) {
+    if (attempt?.status === "rejected") continue;
     const number = Number(attempt?.attempt_number);
     if (Number.isInteger(number) && number > highest) highest = number;
   }
@@ -136,6 +150,7 @@ export function attemptBillingView({ attempt, job, ledger = {}, disposition = nu
   const refunded = Number(ledger.refunded ?? 0);
   const settled = charged > 0;
   const output = disposition ?? outputDisposition({ attempt }).disposition;
+  const stage = attempt?.evidence?.reached ?? null;
   const jobStatus = job?.status ?? null;
 
   let state = "not_billable";
@@ -155,6 +170,7 @@ export function attemptBillingView({ attempt, job, ledger = {}, disposition = nu
     refunded,
     partial: output === "partial",
     output_disposition: output,
+    output_stage: stage,
     note:
       output === "partial"
         ? "Partial processing is never billed as a completed job."

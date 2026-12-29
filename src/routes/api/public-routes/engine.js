@@ -16,7 +16,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { secrets } from "base44:runtime";
 import { CONTRACT_NAME, contractDescriptor } from "@/lib/engine/telemetry-contract";
-import { retryChain } from "@/lib/engine/attempts";
+import { expectedAttemptNumber, retryChain } from "@/lib/engine/attempts";
+import { arbitrateAttemptSlot } from "@/lib/engine/attempt-slot";
+import { uncheckedStorage } from "@/lib/engine/output-evidence";
+import { probeOutputObject } from "@/lib/engine/output-verification.server";
 import {
   attemptResponse,
   engineAuthorised,
@@ -125,6 +128,12 @@ export const Route = createFileRoute("/api/public-routes/engine")({
             ),
           );
           const settings = await readSettings(base44);
+          // The engine's word about its own upload is checked against the bucket before anything is
+          // decided: a report naming an object storage cannot find is not a delivered video.
+          const objectKey = report.fields?.output_object_key?.value ?? null;
+          const storage = objectKey
+            ? await probeOutputObject({ objectKey }).catch(() => uncheckedStorage("storage_error"))
+            : uncheckedStorage("output_object_key_missing");
           const evaluation = evaluateAttempt({
             report,
             job,
@@ -133,6 +142,7 @@ export const Route = createFileRoute("/api/public-routes/engine")({
             settings,
             ledgerRows: await jobLedgerRows(base44, job.created_by_id, job.id),
             pinned: pinned ?? "",
+            storage,
           });
 
           if (!evaluation.ok) {
@@ -143,6 +153,47 @@ export const Route = createFileRoute("/api/public-routes/engine")({
               });
             }
             return json(evaluation.body, evaluation.status);
+          }
+
+          // A new attempt claims its number before it may settle. Two simultaneous requests can both
+          // write a row, because the entity layer has no unique constraint, so the slot is arbitrated
+          // after the write: exactly one record keeps `accepted`, and only that one reconciles.
+          let claimed = existing;
+          if (!existing) {
+            claimed = await base44.entities.ProcessingAttempt.create(evaluation.record);
+            const chain = asItems(
+              await base44.entities.ProcessingAttempt.filter(
+                { job_id: report.job_id },
+                { sort: "-attempt_number", limit: 50 },
+              ),
+            );
+            const verdict = arbitrateAttemptSlot({
+              candidates: chain.filter(
+                (attempt) =>
+                  Number(attempt.attempt_number) === Number(evaluation.record.attempt_number) &&
+                  attempt.status !== "rejected",
+              ),
+              mineId: claimed.id,
+            });
+            if (!verdict.won) {
+              await base44.entities.ProcessingAttempt.update(claimed.id, {
+                status: "rejected",
+                note: `Lost attempt number ${evaluation.record.attempt_number} to ${verdict.winner?.attempt_id ?? "another attempt"}.`,
+              });
+              return json(
+                {
+                  accepted: false,
+                  reason: "attempt_number_in_use",
+                  attempt_id: report.attempt_id,
+                  job_id: report.job_id,
+                  conflicting_attempt_id: verdict.winner?.attempt_id ?? null,
+                  expected_attempt_number: expectedAttemptNumber(
+                    chain.filter((attempt) => attempt.status !== "rejected"),
+                  ),
+                },
+                409,
+              );
+            }
           }
 
           // Billing: only a job that already reached a terminal state can move credits, and the
@@ -170,9 +221,7 @@ export const Route = createFileRoute("/api/public-routes/engine")({
             ledgerAfter,
           });
 
-          const saved = existing
-            ? await base44.entities.ProcessingAttempt.update(existing.id, record)
-            : await base44.entities.ProcessingAttempt.create(record);
+          const saved = await base44.entities.ProcessingAttempt.update(claimed.id, record);
 
           return json(
             attemptResponse({

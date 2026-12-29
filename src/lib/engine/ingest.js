@@ -9,10 +9,10 @@ import {
   attemptBillingView,
   engineRestart,
   expectedAttemptNumber,
-  outputDisposition,
   reportDisposition,
   storableTelemetry,
 } from "./attempts.js";
+import { outputEvidence } from "./output-evidence.js";
 import { calculateEngineCost, costSnapshot } from "./cost-breakdown.js";
 import { chargedCredits, netHeld, refundedCredits } from "../commerce/credits.js";
 
@@ -64,16 +64,44 @@ export function ledgerTotals(rows = []) {
   return { held: netHeld(rows), charged: chargedCredits(rows), refunded: refundedCredits(rows), rows: rows.length };
 }
 
-function billingView({ report, job, ledger, reconciliation = null }) {
-  const output = outputDisposition({ report });
-  const view = attemptBillingView({ attempt: report, job, ledger, disposition: output.disposition });
+// The billing policy decides which bar the evidence has to clear. `required` is the default: storage
+// must independently confirm the object. `job_status` accepts the engine's own declaration, and is
+// only ever reached when the operator has chosen it in platform settings.
+export function evidenceGate(evidence) {
+  const policy = evidence?.policy === "job_status" ? "job_status" : "required";
+  const allowed = policy === "job_status" ? evidence?.declared_complete === true : evidence?.verified === true;
+  return {
+    allowed,
+    policy,
+    disposition: evidence?.disposition ?? "unknown",
+    reason: allowed
+      ? policy === "job_status" && evidence?.verified !== true
+        ? "declared_output_accepted"
+        : evidence?.reason ?? "output_verified"
+      : evidence?.reason ?? "final_output_not_reported",
+    stages: evidence?.stages ?? {},
+    reached: evidence?.reached ?? null,
+  };
+}
+
+function billingView({ evidence, job, ledger, reconciliation = null }) {
+  const gate = evidenceGate(evidence);
+  const view = attemptBillingView({
+    attempt: { evidence: { reached: evidence?.reached ?? null } },
+    job,
+    ledger,
+    disposition: evidence?.disposition ?? "unknown",
+  });
   return {
     ...view,
     // A hold released because no finished output was confirmed reads as released, not as an
     // unexplained zero.
     state: reconciliation?.action === "release" ? "released" : view.state,
-    output_disposition: output.disposition,
-    settlement_blocked: output.disposition !== "complete",
+    output_disposition: evidence?.disposition ?? "unknown",
+    output_stage: evidence?.reached ?? null,
+    settlement_blocked: !gate.allowed,
+    settlement_policy: gate.policy,
+    evidence_problems: (evidence?.problems ?? []).map((problem) => problem.code).slice(0, 8),
     reconciliation: reconciliation?.action ?? "none",
     reconciliation_reason: reconciliation?.reason ?? "",
     settled_credits: reconciliation?.credits ?? 0,
@@ -105,6 +133,8 @@ export function evaluateAttempt({
   ledgerRows = [],
   pinned = "",
   now = null,
+  storage = null,
+  delivered = null,
 }) {
   if (!report) {
     return {
@@ -130,7 +160,9 @@ export function evaluateAttempt({
   // The retry sequence is authoritative. A number is mandatory (checked before this point), a new
   // attempt must take the next number in the job's chain, and an attempt keeps the number it was
   // created with. A restart may reuse its own attempt id, never another attempt's number.
-  const expected = expectedAttemptNumber(jobAttempts);
+  // A record rejected by a lost race never occupied its number, so it is not part of the chain.
+  const chain = (jobAttempts ?? []).filter((attempt) => attempt?.status !== "rejected");
+  const expected = expectedAttemptNumber(chain);
   const number = Number(report.attempt_number);
 
   if (existing) {
@@ -143,7 +175,7 @@ export function evaluateAttempt({
       });
     }
   } else {
-    const holder = jobAttempts.find((attempt) => Number(attempt?.attempt_number) === number);
+    const holder = chain.find((attempt) => Number(attempt?.attempt_number) === number);
     if (holder && holder.attempt_id !== report.attempt_id) {
       return refusal({ status: 409, reason: "attempt_number_in_use", report, expected });
     }
@@ -180,13 +212,15 @@ export function evaluateAttempt({
     heldCredits: ledger.held,
   });
   const restart = engineRestart({ existing, incoming: report });
-  // What the engine says happened to the finished video, and therefore whether a charge may settle.
-  const output = outputDisposition({ report });
-  const settlementGate = {
-    allowed: output.disposition === "complete",
-    disposition: output.disposition,
-    reason: output.reason,
-  };
+  // What proves the finished video exists: the engine's declaration plus what storage confirmed. A
+  // measured duration alone is a claim about a render, not a delivered file.
+  const evidence = outputEvidence({
+    report,
+    storage,
+    delivered,
+  });
+  evidence.policy = settings?.output_verification === "job_status" ? "job_status" : "required";
+  const settlementGate = evidenceGate(evidence);
   const reconcile =
     Boolean(job?.created_by_id) &&
     CHARGEABLE_KINDS.includes(job?.kind) &&
@@ -212,7 +246,19 @@ export function evaluateAttempt({
     models: (report.models ?? []).slice(0, 12),
     completeness: report.completeness,
     cost: costSnapshot(cost),
-    billing: billingView({ report, job, ledger }),
+    evidence: {
+      disposition: evidence.disposition,
+      verified: evidence.verified,
+      declared_complete: evidence.declared_complete,
+      reason: evidence.reason,
+      policy: evidence.policy,
+      stages: evidence.stages,
+      reached: evidence.reached,
+      problems: evidence.problems.slice(0, 8),
+      storage: evidence.storage,
+      checks: evidence.checks,
+    },
+    billing: billingView({ evidence, job, ledger }),
     fingerprint: report.fingerprint,
     previous_attempt_id: report.previous_attempt_id,
     restart_detected: restart.restart === true,
@@ -227,7 +273,7 @@ export function evaluateAttempt({
 export function settleRecord({ record, report, job, ledger, reconciliation = null, ledgerAfter = null }) {
   if (!record) return null;
   const totals = ledgerAfter ? ledgerTotals(ledgerAfter) : ledger;
-  return { ...record, billing: billingView({ report, job, ledger: totals, reconciliation }) };
+  return { ...record, billing: billingView({ evidence: record.evidence, job, ledger: totals, reconciliation }) };
 }
 
 export function attemptResponse({ record, savedId = null, superseded = false, job = null }) {
@@ -241,6 +287,7 @@ export function attemptResponse({ record, savedId = null, superseded = false, jo
       outcome: record.outcome,
       attempt_number: record.attempt_number,
       output_disposition: record.billing?.output_disposition ?? null,
+      output_stage: record.evidence?.reached ?? null,
       completeness: record.completeness,
       cost: record.cost,
       billing: record.billing,

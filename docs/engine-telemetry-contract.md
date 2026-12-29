@@ -130,6 +130,25 @@ At most 12 entries are kept. Each string is trimmed to 120 characters.
 | `output_width` | number | `output_width`, `output.width` |
 | `output_height` | number | `output_height`, `output.height` |
 | `output_fps` | number | `output_fps`, `output.fps` |
+| `output_container` | text | `output_container`, `output.container` |
+| `output_codec` | text | `output_codec`, `output.codec`, `output.video_codec` |
+
+### Delivery evidence
+
+A duration is a claim about a render. These fields are what proves a file exists, and they are what
+settlement rests on (see §6).
+
+| Key | Type | Accepted paths |
+|---|---|---|
+| `output_object_key` | text | `output_object_key`, `output.object_key`, `output.key`, `output.storage_key` |
+| `output_size_bytes` | number | `output_size_bytes`, `output.size_bytes` |
+| `output_sha256` | text (64 hex) | `output_sha256`, `output.sha256`, `output.checksum` |
+| `render_completed` | boolean | `render_completed`, `delivery.render_completed`, `stages.render_completed` |
+| `upload_completed` | boolean | `upload_completed`, `delivery.upload_completed`, `stages.upload_completed` |
+| `output_readable` | boolean | `output_readable`, `output.readable`, `delivery.output_readable` |
+
+`OUTPUT_EVIDENCE_FIELDS` = `render_completed`, `upload_completed`, `output_object_key`,
+`output_size_bytes`, `output_sha256`. A completed report without them is recorded as `unverified`.
 
 ### Outcome and error
 
@@ -166,7 +185,37 @@ label = absent    (nothing measured)
 Completeness is stored on the attempt and shown to the operator. A partial report still settles a job
 at its reservation; it never produces a measured cost.
 
-## 6. Replay, ordering and restarts
+## 6. Output evidence and settlement
+
+Four stages, in this order. Each is computed, never taken from a claim:
+
+| Stage | Reached when |
+|---|---|
+| `render_completed` | `outcome = completed`, `render_completed = true`, and a measured `output_duration_seconds` > 0 |
+| `upload_completed` | the above, plus `upload_completed = true`, an object key, a size > 0 and a well-formed SHA-256 |
+| `output_verified` | the above, plus storage confirms the object exists at that size and, when the bucket exposes a digest, at that digest; nothing is reported unreadable |
+| `customer_delivered` | the above, plus the customer downloaded the file. Informational only |
+
+`disposition` follows from the furthest stage: `complete` only at `output_verified`, otherwise
+`unverified`. `failed`, `cancelled` and `partial` outcomes keep their own disposition.
+
+Settlement requires `output_verified`. The billing policy decides the bar:
+
+- `output_verification = "required"` (default): storage must independently confirm the object. A
+  missing object, a size mismatch, a digest mismatch, an unreadable file or a storage check that
+  could not run all close the gate, and the hold is released instead of charged.
+- `output_verification = "job_status"`: the engine's own render and upload declaration is accepted.
+  This is a deliberate operator choice, never the default.
+
+A job that already settled is never changed by a later or replayed report. A customer download never
+settles anything and never proves a file exists.
+
+What storage can and cannot confirm: a HEAD gives existence and size exactly, and a digest only when
+the bucket returns `x-amz-checksum-sha256`. An absent digest is recorded as uncompared, never as a
+match. A HEAD never proves decodability, which is why `output_readable` is a declaration the engine
+must make.
+
+## 7. Replay, ordering and restarts
 
 Every report has a fingerprint over its field values and kinds. `attempt_id` plus `job_id` identifies
 the attempt.
@@ -185,7 +234,7 @@ the attempt.
 
 A duplicate, stale or locked report never triggers a billing action.
 
-## 7. Request example
+## 8. Request example
 
 ```json
 {
@@ -213,7 +262,7 @@ A duplicate, stale or locked report never triggers a billing action.
 }
 ```
 
-## 8. Response
+## 9. Response
 
 ```json
 {
@@ -237,13 +286,13 @@ A duplicate, stale or locked report never triggers a billing action.
 `billing` is informational. Credits move only through reconciliation, which reads the job, not the
 report.
 
-## 9. Compatibility
+## 10. Compatibility
 
 Version 1 is the only supported version. A report declaring another version is refused rather than
 guessed at. A future version adds a new `SUPPORTED_CONTRACT_VERSIONS` entry and keeps version 1
 working; the engine may send `contract` on every report to be explicit.
 
-## 10. What this contract deliberately excludes
+## 11. What this contract deliberately excludes
 
 No file, blob, transcript or timeline travels through it. Telemetry is numbers, short strings and
 model metadata. Media moves only through the worker API's storage plane, and the timeline only through

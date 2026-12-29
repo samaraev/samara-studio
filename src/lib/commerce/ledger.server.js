@@ -32,6 +32,9 @@ export const DEFAULT_SETTINGS = {
   tokens_per_video: 1,
   enforce_token_balance: false,
   cost_model: DEFAULT_COST_MODEL,
+  // A completed job is not proof of a delivered file: settlement needs the output evidence the
+  // engine declared and storage confirmed. `job_status` is the legacy escape hatch, never the default.
+  output_verification: "required",
   refund_failed_jobs: true,
   refund_cancelled_jobs: true,
   allow_negative_balance: false,

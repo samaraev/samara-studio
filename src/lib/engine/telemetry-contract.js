@@ -55,6 +55,16 @@ export const COST_REQUIRED_FIELDS = [
   "output_duration_seconds",
 ];
 
+// Evidence a completed job must carry before its output can be called a delivered file. The stage
+// order is enforced in output-evidence.js; this list is what the contract asks the engine for.
+export const OUTPUT_EVIDENCE_FIELDS = [
+  "render_completed",
+  "upload_completed",
+  "output_object_key",
+  "output_size_bytes",
+  "output_sha256",
+];
+
 // `paths` are the accepted spellings: the canonical flat key first, then the nested shapes a Rust
 // or Python client naturally produces.
 export const FIELD_SPECS = [
@@ -106,6 +116,36 @@ export const FIELD_SPECS = [
   { key: "output_width", group: "output", type: "number", paths: ["output_width", "output.width"] },
   { key: "output_height", group: "output", type: "number", paths: ["output_height", "output.height"] },
   { key: "output_fps", group: "output", type: "number", paths: ["output_fps", "output.fps"] },
+  { key: "output_container", group: "output", type: "text", paths: ["output_container", "output.container"] },
+  { key: "output_codec", group: "output", type: "text", paths: ["output_codec", "output.codec", "output.video_codec"] },
+  // Delivery evidence. A duration alone is a claim about a render; these say a file exists, where it
+  // is, how big it is and whether it is intact. Nothing here is inferred from the job's status.
+  {
+    key: "output_object_key",
+    group: "delivery",
+    type: "text",
+    paths: ["output_object_key", "output.object_key", "output.key", "output.storage_key"],
+  },
+  { key: "output_size_bytes", group: "delivery", type: "number", paths: ["output_size_bytes", "output.size_bytes"] },
+  { key: "output_sha256", group: "delivery", type: "text", paths: ["output_sha256", "output.sha256", "output.checksum"] },
+  {
+    key: "render_completed",
+    group: "delivery",
+    type: "boolean",
+    paths: ["render_completed", "delivery.render_completed", "stages.render_completed"],
+  },
+  {
+    key: "upload_completed",
+    group: "delivery",
+    type: "boolean",
+    paths: ["upload_completed", "delivery.upload_completed", "stages.upload_completed"],
+  },
+  {
+    key: "output_readable",
+    group: "delivery",
+    type: "boolean",
+    paths: ["output_readable", "output.readable", "delivery.output_readable"],
+  },
   { key: "outcome", group: "outcome", type: "enum", values: OUTCOMES, required: true, paths: ["outcome", "result.outcome"] },
   {
     key: "error_category",
@@ -190,6 +230,14 @@ function normalizeTime(value, kind) {
   return { value: date.toISOString(), kind };
 }
 
+function normalizeBoolean(value, kind) {
+  if (kind === KINDS.unavailable || kind === KINDS.notApplicable) return { value: null, kind };
+  if (value === true || value === "true") return { value: true, kind };
+  if (value === false || value === "false") return { value: false, kind };
+  if (value === null || value === undefined) return { value: null, kind: KINDS.unavailable };
+  return { value: null, kind: KINDS.unavailable, note: "invalid_boolean" };
+}
+
 function normalizeModels(value, kind) {
   if (kind === KINDS.notApplicable) return { value: [], kind };
   if (!Array.isArray(value)) return { value: [], kind: KINDS.unavailable };
@@ -222,6 +270,7 @@ function normalizeField(raw, spec) {
   }
 
   if (spec.type === "number") return normalizeNumber(value, kind ?? KINDS.measured);
+  if (spec.type === "boolean") return normalizeBoolean(value, kind ?? KINDS.measured);
   if (spec.type === "time") return normalizeTime(value, kind ?? KINDS.measured);
   if (spec.type === "list") return normalizeModels(value, kind);
   if (spec.type === "enum") {
@@ -400,5 +449,7 @@ export function contractDescriptor() {
     })),
     identity_fields: IDENTITY_FIELDS,
     cost_required_fields: COST_REQUIRED_FIELDS,
+    output_evidence_fields: OUTPUT_EVIDENCE_FIELDS,
+    output_stages: ["render_completed", "upload_completed", "output_verified", "customer_delivered"],
   };
 }

@@ -37,6 +37,7 @@ import {
 } from "../../commerce/credits.js";
 import { jobPhase, reportedPercent } from "../job-phases.js";
 import { retryChain } from "../attempts.js";
+import { arbitrateAttemptSlot } from "../attempt-slot.js";
 
 export const SYNTHETIC_SETTINGS = {
   currency: "EUR",
@@ -49,6 +50,16 @@ export const SYNTHETIC_SETTINGS = {
 
 export const SYNTHETIC_CUSTOMER = { user_id: "synthetic-customer-1", email: "synthetic@example.invalid" };
 export const SYNTHETIC_PROJECT = "synthetic-project-1";
+
+// The finished-file facts every synthetic report carries. Real values, just not from a real render.
+export const SYNTHETIC_OUTPUT = {
+  size_bytes: 48000000,
+  sha256: "b1946ac92492d2347c6235b4d2611184a1b0e6a5d4b2f0f0a1c2d3e4f5061728",
+};
+
+export function outputKeyFor(jobId) {
+  return `outputs/${jobId}.mp4`;
+}
 
 export function createSyntheticWorld({ credits = 5, contractVersion = CONTRACT_VERSION, now = "2026-12-29T12:00:00.000Z" } = {}) {
   return {
@@ -68,6 +79,9 @@ export function createSyntheticWorld({ credits = 5, contractVersion = CONTRACT_V
     },
     rows: [],
     attempts: [],
+    // The bucket, as far as the synthetic world is concerned: key -> { size, sha256, readable }.
+    storage: {},
+    storageConfigured: true,
     jobs: new Map(),
     steps: [],
     clock: new Date(now).getTime(),
@@ -115,7 +129,47 @@ export function registerJob(world, job = {}) {
     error: job.error ?? "",
   };
   world.jobs.set(record.id, record);
+  // The finished file this job will report, unless a test asks for a job with no output at all.
+  if (job.storeOutput !== false) {
+    world.storage[outputKeyFor(record.id)] = {
+      size: SYNTHETIC_OUTPUT.size_bytes,
+      sha256: SYNTHETIC_OUTPUT.sha256,
+      readable: true,
+    };
+  }
   return record;
+}
+
+// What the bucket says about a reported object. Mirrors probeOutputObject in the endpoint: presence
+// and size are known, the digest only when the bucket exposes one, readability only when declared.
+export function probeSyntheticStorage(world, objectKey) {
+  if (!objectKey) return { checked: false, error: "output_object_key_missing" };
+  if (world.storageConfigured === false) return { checked: false, error: "storage_not_configured" };
+  const object = world.storage[objectKey];
+  if (!object) return { checked: true, exists: false, size: null, sha256: null, readable: null };
+  return {
+    checked: true,
+    exists: true,
+    size: typeof object.size === "number" ? object.size : null,
+    sha256: object.sha256 ?? null,
+    readable: object.readable ?? null,
+  };
+}
+
+// Lets a test remove the object, resize it or corrupt its digest deliberately.
+export function storeOutput(world, jobId, patch = {}) {
+  const key = outputKeyFor(jobId);
+  world.storage[key] = {
+    size: SYNTHETIC_OUTPUT.size_bytes,
+    sha256: SYNTHETIC_OUTPUT.sha256,
+    readable: true,
+    ...patch,
+  };
+  return world.storage[key];
+}
+
+export function removeOutput(world, jobId) {
+  delete world.storage[outputKeyFor(jobId)];
 }
 
 // The job lifecycle belongs to worker API v5, never to the engine. This stands in for it.
@@ -260,6 +314,8 @@ export function report(world, payload, { label = "", now = null } = {}) {
     ledgerRows: rowsFor(world, job.id),
     pinned: world.engine.engine_id,
     now: now ?? nextTime(world),
+    storage: probeSyntheticStorage(world, parsed.fields?.output_object_key?.value ?? null),
+    delivered: job.delivered === true,
   });
 
   if (!evaluation.ok) {
@@ -299,6 +355,97 @@ export function report(world, payload, { label = "", now = null } = {}) {
     status: 200,
     body: attemptResponse({ record: settled, savedId, superseded: evaluation.disposition?.supersedes === true, job }),
     reconciliation,
+  });
+}
+
+// Two engine requests that read the job's attempt chain at the same moment. Both pass the sequence
+// check against that same snapshot, both write a row, and only then is the slot arbitrated. This is
+// as close as the harness gets to a database race, and it runs the real arbitration the endpoint uses.
+export function reportConcurrent(world, payloads = []) {
+  const readAt = new Map();
+  const staged = payloads.map((payload) => {
+    const validated = validateReport(payload);
+    if (!validated.ok) return { refusal: { status: validated.status, body: validated.body } };
+    const parsed = validated.report;
+    const job = world.jobs.get(parsed.job_id);
+    if (!job) return { refusal: { status: 404, body: { error: "unknown_job" } } };
+    if (!readAt.has(parsed.job_id)) {
+      readAt.set(parsed.job_id, world.attempts.filter((attempt) => attempt.job_id === parsed.job_id));
+    }
+    const evaluation = evaluateAttempt({
+      report: parsed,
+      job,
+      existing: null,
+      jobAttempts: readAt.get(parsed.job_id),
+      settings: world.settings,
+      ledgerRows: rowsFor(world, job.id),
+      pinned: world.engine.engine_id,
+      now: nextTime(world),
+      storage: probeSyntheticStorage(world, parsed.fields?.output_object_key?.value ?? null),
+      delivered: job.delivered === true,
+    });
+    if (!evaluation.ok) return { refusal: { status: evaluation.status, body: evaluation.body } };
+
+    const savedId = `synthetic-attempt-${world.attempts.length + 1}`;
+    world.attempts.push({ ...evaluation.record, id: savedId });
+    return { parsed, job, evaluation, savedId };
+  });
+
+  return staged.map((entry) => {
+    if (entry.refusal) {
+      return record(world, { action: "attempt", status: entry.refusal.status, body: entry.refusal.body });
+    }
+
+    const contenders = world.attempts.filter(
+      (attempt) =>
+        attempt.job_id === entry.parsed.job_id &&
+        Number(attempt.attempt_number) === Number(entry.evaluation.record.attempt_number) &&
+        attempt.status !== "rejected",
+    );
+    const verdict = arbitrateAttemptSlot({ candidates: contenders, mineId: entry.savedId });
+
+    if (!verdict.won) {
+      const index = world.attempts.findIndex((attempt) => attempt.id === entry.savedId);
+      world.attempts[index] = {
+        ...world.attempts[index],
+        status: "rejected",
+        note: `Lost attempt number ${entry.evaluation.record.attempt_number} to ${verdict.winner.attempt_id}.`,
+      };
+      return record(world, {
+        label: "lost the attempt-number race",
+        action: "attempt",
+        status: 409,
+        body: {
+          accepted: false,
+          reason: "attempt_number_in_use",
+          attempt_id: entry.parsed.attempt_id,
+          job_id: entry.parsed.job_id,
+          conflicting_attempt_id: verdict.winner.attempt_id,
+        },
+      });
+    }
+
+    const reconciliation = entry.evaluation.reconcile
+      ? simulateReconcile(world, entry.job, entry.evaluation.settlementGate)
+      : null;
+    const ledgerAfter = reconciliation && reconciliation.action !== "none" ? rowsFor(world, entry.job.id) : null;
+    const settled = settleRecord({
+      record: entry.evaluation.record,
+      report: entry.parsed,
+      job: entry.job,
+      ledger: entry.evaluation.ledger,
+      reconciliation,
+      ledgerAfter,
+    });
+    const index = world.attempts.findIndex((attempt) => attempt.id === entry.savedId);
+    world.attempts[index] = { ...settled, id: entry.savedId };
+    return record(world, {
+      label: "won the attempt-number race",
+      action: "attempt",
+      status: 200,
+      body: attemptResponse({ record: settled, savedId: entry.savedId, job: entry.job }),
+      reconciliation,
+    });
   });
 }
 
@@ -377,7 +524,7 @@ export function diagnostics(world) {
 
 // A complete synthetic telemetry payload. `complete: false` sends an estimate for one cost field, so
 // the difference between a measured and an estimated cost is visible in the run.
-export function telemetryPayload(world, { jobId, attemptId, outcome = "completed", startedAt, completedAt, complete = true, previousAttemptId = null, engineVersion = null, attemptNumber = null, projectId = SYNTHETIC_PROJECT } = {}) {
+export function telemetryPayload(world, { jobId, attemptId, outcome = "completed", startedAt, completedAt, complete = true, previousAttemptId = null, engineVersion = null, attemptNumber = null, projectId = SYNTHETIC_PROJECT, objectKey = null, outputSize = SYNTHETIC_OUTPUT.size_bytes, sha256 = SYNTHETIC_OUTPUT.sha256, renderCompleted = true, uploadCompleted = true, readable = true, container = "mp4", codec = "h264" } = {}) {
   const base = {
     contract: `${CONTRACT_ID}/${world.engine.contract_version}`,
     job_id: jobId,
@@ -422,6 +569,15 @@ export function telemetryPayload(world, { jobId, attemptId, outcome = "completed
     output_width: 1080,
     output_height: 1920,
     output_fps: 30,
+    output_container: container,
+    output_codec: codec,
+    // The evidence a finished file needs. `objectKey: ""` reports a job with no stored object.
+    output_object_key: objectKey ?? outputKeyFor(jobId),
+    output_size_bytes: outputSize,
+    output_sha256: sha256,
+    render_completed: renderCompleted,
+    upload_completed: uploadCompleted,
+    output_readable: readable,
   };
 }
 

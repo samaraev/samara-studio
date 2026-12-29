@@ -112,6 +112,9 @@ export async function headObject(config, key) {
     size: Number(response.headers.get("content-length") || 0),
     contentType: response.headers.get("content-type") || "",
     etag: (response.headers.get("etag") || "").replace(/"/g, ""),
+    // Base64 SHA-256, present only when the bucket stores and returns one. Absent means the digest
+    // cannot be compared, never that it matched.
+    checksumSha256: response.headers.get("x-amz-checksum-sha256") || "",
   };
 }
 

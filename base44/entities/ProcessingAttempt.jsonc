@@ -84,6 +84,9 @@
     "completeness": {
       "type": "object"
     },
+    "evidence": {
+      "type": "object"
+    },
     "cost": {
       "type": "object"
     },

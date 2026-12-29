@@ -17,6 +17,18 @@
     "cost_model": {
       "type": "object"
     },
+    "output_verification": {
+      "type": "string",
+      "enum": [
+        "required",
+        "job_status"
+      ],
+      "enumColors": [
+        "green",
+        "yellow"
+      ],
+      "default": "required"
+    },
     "refund_failed_jobs": {
       "type": "boolean",
       "default": true

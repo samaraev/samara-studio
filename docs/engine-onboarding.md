@@ -98,10 +98,33 @@ curl -sS -X POST https://samara-edit-flow.base44.app/api/public-routes/engine \
       "output_width": 1080,
       "output_height": 1920,
       "output_fps": 30,
+      "output_container": "mp4",
+      "output_codec": "h264",
+      "render_completed": true,
+      "upload_completed": true,
+      "output_object_key": "outputs/<job_id>.mp4",
+      "output_size_bytes": 48000000,
+      "output_sha256": "<64 hex characters>",
+      "output_readable": true,
       "models": [{"name":"whisper","version":"large-v3","quantization":"int8","role":"transcription"}]
     }
   }'
 ```
+
+### Output evidence is what a charge rests on
+
+`outcome: "completed"` and a duration are not enough. A completed report must also carry
+`render_completed`, `upload_completed`, `output_object_key`, `output_size_bytes` and a 64-character
+hex `output_sha256`, and Base44 then checks the object against the bucket itself.
+
+The four stages are `render_completed` → `upload_completed` → `output_verified` →
+`customer_delivered`. Only `output_verified` may settle a credit, and a customer downloading the file
+is a later stage that proves nothing about whether you uploaded it.
+
+If the object is missing, a different size, a different digest, or unreadable, the report is still
+recorded — with the reason — and the customer's hold is released instead of charged. Do not send
+evidence you did not produce: a report naming an object that is not in the bucket costs the job its
+charge.
 
 ### Honesty rules for values
 
