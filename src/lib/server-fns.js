@@ -88,7 +88,8 @@ export const listWorkspace = createServerFn({ method: "GET" })
       notifications,
       orders,
       jobs,
-      worker: isAdmin ? workerRecord : workerSummary(workerRecord),
+      // The processing machine is operator infrastructure: a customer's dashboard never receives it.
+      worker: isAdmin ? workerRecord : null,
       isAdmin,
       projectNames: Object.fromEntries(projects.map((p) => [p.id, p.name])),
       wallet: {

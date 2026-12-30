@@ -189,7 +189,7 @@ function DashboardPage() {
               </Button>
             </div>
 
-            <WorkerCard worker={data?.worker} />
+            {data?.isAdmin ? <WorkerCard worker={data?.worker} /> : null}
 
             <div className="rounded-lg border hairline bg-[hsl(var(--surface-1))] p-4">
               <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
