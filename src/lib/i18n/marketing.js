@@ -4,53 +4,53 @@
 // is the source of truth for what is applied and what is still planned.
 
 export const marketingEn = {
-  "mk.meta.title": "Samara Studio — AI video editing that understands your footage",
+  "mk.meta.title": "Samara Studio — AI-Assisted Video Editing",
   "mk.meta.description":
-    "Upload your video and let Samara Studio find the important moments, cut the dead time and build a polished edit. Review it, download it, publish it.",
+    "Turn raw footage into polished videos with Samara Studio. Upload your footage, choose your editing preferences, review your edit and download the result.",
 
   "mk.nav.how": "How it works",
-  "mk.nav.features": "Features",
+  "mk.nav.benefits": "Benefits",
   "mk.nav.pricing": "Pricing",
   "mk.nav.faq": "FAQ",
   "mk.nav.login": "Log in",
-  "mk.nav.cta": "Start editing",
+  "mk.nav.cta": "Create your first video",
   "mk.nav.workspace": "Open workspace",
   "mk.nav.menu": "Menu",
 
-  "mk.hero.line1": "Your videos.",
-  "mk.hero.line2": "Edited by AI.",
-  "mk.hero.line3": "Ready to publish.",
+  "mk.hero.line1": "Your video.",
+  "mk.hero.line2": "Professionally edited.",
+  "mk.hero.line3": "Without the editing workload.",
   "mk.hero.body":
-    "Upload your footage and let Samara Studio understand the content, identify the important moments and create a polished edit automatically. Less time editing. More time creating.",
-  "mk.hero.cta": "Start editing for free",
+    "Turn raw footage into polished videos with Samara Studio's AI-assisted editing workflow. Upload your video, choose your preferences and review the proposed edit before rendering.",
+  "mk.hero.cta": "Create your first video",
   "mk.hero.secondary": "See how it works",
-  "mk.hero.reassure": "No editing experience required.",
-  "mk.hero.privacy":
-    "Your footage is analysed on a private machine. No third-party AI service ever sees it.",
 
-  "mk.preview.label": "Interface preview",
-  "mk.preview.moments": "7 moments selected",
-  "mk.preview.removed": "3 pauses removed",
-  "mk.preview.caption": "the part everyone remembers",
+  "mk.preview.label": "Editing workspace preview",
+  "mk.preview.aria": "Samara Studio editing workspace with video preview and video, audio and text tracks",
+  "mk.preview.media": "Media",
+  "mk.preview.inspector": "Inspector",
+  "mk.preview.timeline": "Timeline",
   "mk.preview.video": "Video",
   "mk.preview.audio": "Audio",
-  "mk.preview.text": "Captions",
-  "mk.preview.duration": "1:38 edited from 4:12",
-  "mk.preview.play": "Play",
+  "mk.preview.text": "Text",
 
   "mk.how.eyebrow": "How it works",
-  "mk.how.title": "From raw footage to finished video in three steps.",
-  "mk.how.lead": "No timeline to learn, no plugins to install, no render farm to babysit.",
-  "mk.how.step1.title": "Upload your video",
-  "mk.how.step1.body":
-    "Drop in a clip from your phone, camera or screen recording. The upload runs in the browser and resumes where it stopped if the connection drops.",
-  "mk.how.step2.title": "AI understands your content",
-  "mk.how.step2.body":
-    "Samara transcribes the speech, finds the scene boundaries and marks the moments that carry the story. Everything else becomes a candidate for removal.",
-  "mk.how.step3.title": "Get your edited video",
-  "mk.how.step3.body":
-    "Review the proposed cut, change anything you disagree with in the timeline, then render and download the finished file.",
-  "mk.how.cta": "Create your free account",
+  "mk.how.title": "From raw footage to finished video.",
+  "mk.how.step": "Step {n}",
+  "mk.how.step1.title": "Upload",
+  "mk.how.step1.body": "Upload your footage and create a project.",
+  "mk.how.step2.title": "Choose",
+  "mk.how.step2.body": "Set your editing preferences and review the proposed edit.",
+  "mk.how.step3.title": "Download",
+  "mk.how.step3.body": "Approve the edit, let it render and download your finished video.",
+
+  "mk.benefits.title": "Everything you need to turn footage into finished content.",
+  "mk.benefits.workflow.title": "Smart editing workflow",
+  "mk.benefits.workflow.body": "Get an AI-assisted analysis and an editing proposal for your footage.",
+  "mk.benefits.preferences.title": "Your editing preferences",
+  "mk.benefits.preferences.body": "Choose the type of result you want before the edit is prepared.",
+  "mk.benefits.review.title": "Review before rendering",
+  "mk.benefits.review.body": "Review the proposed edit and approve it before final rendering.",
 
   "mk.features.eyebrow": "Features",
   "mk.features.title": "More than automatic cuts.",
@@ -122,20 +122,21 @@ export const marketingEn = {
     "Coaches, consultants and speakers who record often and need the clean version, not a project file.",
 
   "mk.pricing.eyebrow": "Pricing",
-  "mk.pricing.title": "Simple pricing. More videos for your budget.",
+  "mk.pricing.title": "Simple, transparent pricing.",
   "mk.pricing.lead":
     "Prepaid packages of finished videos. One credit per video: held while it processes, charged only when the video is done.",
   "mk.pricing.perVideo": "per video",
   "mk.pricing.videos": "{n} finished videos",
   "mk.pricing.trial": "Free",
   "mk.pricing.trialNote": "One video, new accounts only",
-  "mk.pricing.choose": "Choose {plan}",
-  "mk.pricing.startFree": "Start free",
+  "mk.pricing.viewPlan": "View plan",
+  "mk.pricing.startFree": "Get started",
   "mk.pricing.popular": "Most chosen",
   "mk.pricing.currencyNote":
-    "Rouble prices are shown to Russian visitors, dollar prices to English visitors. The two are set separately — never converted.",
+    "English plans are priced in USD; Russian plans are separately priced in RUB. Prices are never converted.",
+  "mk.pricing.creditRatio": "Credits per finished video: {n}.",
   "mk.pricing.paymentNote":
-    "Card payment is being connected. Until it is live, an order is saved and settled by the studio; no card is charged in the app.",
+    "Card payments are not connected yet. Orders are saved and settled manually by the studio.",
   "mk.pricing.validity": "Credits valid for {days} days",
 
   "mk.why.eyebrow": "Why Samara",
@@ -161,20 +162,19 @@ export const marketingEn = {
   "mk.why.p6.body":
     "Presets for social, interviews, cinematic and marketing edits, so the tenth video is as quick as the first.",
 
-  "mk.faq.title": "Questions, answered.",
-  "mk.faq.lead": "Straight answers, including what is not ready yet.",
-  "mk.faq.q1": "What is Samara Studio?",
+  "mk.faq.title": "A few quick answers.",
+  "mk.faq.q1": "How does Samara Studio work?",
   "mk.faq.a1":
-    "An AI video editing service in the browser. You upload footage, the system transcribes and analyses it, proposes an edit, and you review it before rendering the final file.",
-  "mk.faq.q2": "How does automatic video editing work?",
+    "Upload a video, choose your editing preferences, review the proposed edit and approve it before rendering.",
+  "mk.faq.q2": "What videos can I upload?",
   "mk.faq.a2":
-    "The audio is transcribed, scene changes are detected, and a planner selects the passages worth keeping. That plan becomes a real multi-track timeline you can edit, and the final video is rendered from it.",
-  "mk.faq.q3": "Do I need editing experience?",
+    "MP4, MOV, MKV, WebM and AVI video files are supported. The upload checks file limits before it starts.",
+  "mk.faq.q3": "Can I review the edit before rendering?",
   "mk.faq.a3":
-    "No. The default flow is upload, choose a style, produce. The timeline is there if you want to change something, and you never have to open it.",
-  "mk.faq.q4": "What video formats are supported?",
+    "Yes. Review the proposed edit, request changes if needed, and approve it before the final render.",
+  "mk.faq.q4": "How does pricing work?",
   "mk.faq.a4":
-    "MP4, MOV, MKV, WebM and AVI for video, plus MP3, WAV, M4A, AAC, FLAC and OGG for audio-only material. The upload page checks the file before it starts.",
+    "Choose a credit package from the published plans. Card payments are not connected yet, so orders are handled manually by the studio.",
   "mk.faq.q5": "How long does processing take?",
   "mk.faq.a5":
     "It depends on the length of the footage and the queue, and no exact time is promised. Jobs run on the studio's own processing machine, so a job waits in the queue until that machine is available.",
@@ -194,9 +194,9 @@ export const marketingEn = {
   "mk.faq.a10":
     "Yes. Client work, product videos and social campaigns are all fine. You are responsible for having the rights to the footage you upload.",
 
-  "mk.final.title": "Ready to spend less time editing?",
-  "mk.final.body": "Create your account, upload your first video and experience a simpler way to edit.",
-  "mk.final.cta": "Start editing for free",
+  "mk.final.title": "Ready to create your next video?",
+  "mk.final.body": "Start with your footage and let Samara Studio handle the editing workflow.",
+  "mk.final.cta": "Create your first video",
   "mk.final.login": "Already have an account?",
   "mk.final.loginCta": "Log in",
 
@@ -249,53 +249,53 @@ export const marketingEn = {
 };
 
 export const marketingRu = {
-  "mk.meta.title": "Samara Studio — ИИ-монтаж, который понимает ваш материал",
+  "mk.meta.title": "Samara Studio — монтаж видео с помощью ИИ",
   "mk.meta.description":
-    "Загрузите видео — Samara Studio найдёт важные моменты, уберёт пустоты и соберёт аккуратный монтаж. Проверьте, скачайте, публикуйте.",
+    "Превратите исходные материалы в готовые видео с Samara Studio. Загрузите видео, выберите настройки монтажа, проверьте предложенный вариант и скачайте результат.",
 
   "mk.nav.how": "Как это работает",
-  "mk.nav.features": "Возможности",
+  "mk.nav.benefits": "Преимущества",
   "mk.nav.pricing": "Цены",
   "mk.nav.faq": "Вопросы",
   "mk.nav.login": "Войти",
-  "mk.nav.cta": "Начать монтаж",
+  "mk.nav.cta": "Создать первое видео",
   "mk.nav.workspace": "Открыть кабинет",
   "mk.nav.menu": "Меню",
 
-  "mk.hero.line1": "Ваши видео.",
-  "mk.hero.line2": "Монтаж от ИИ.",
-  "mk.hero.line3": "Готово к публикации.",
+  "mk.hero.line1": "Ваше видео.",
+  "mk.hero.line2": "Профессиональный монтаж.",
+  "mk.hero.line3": "Без нагрузки на вас.",
   "mk.hero.body":
-    "Загрузите материал — Samara Studio поймёт содержание, найдёт важные моменты и соберёт готовый монтаж. Меньше времени на склейки, больше на съёмку.",
-  "mk.hero.cta": "Начать монтаж бесплатно",
+    "Превратите исходные материалы в готовые видео с ИИ-помощником Samara Studio. Загрузите видео, выберите настройки монтажа и проверьте предложенный вариант перед рендером.",
+  "mk.hero.cta": "Создать первое видео",
   "mk.hero.secondary": "Как это работает",
-  "mk.hero.reassure": "Опыт монтажа не нужен.",
-  "mk.hero.privacy":
-    "Материал обрабатывается на приватной машине студии. Сторонние ИИ-сервисы его не видят.",
 
-  "mk.preview.label": "Превью интерфейса",
-  "mk.preview.moments": "Выбрано 7 моментов",
-  "mk.preview.removed": "Убрано 3 паузы",
-  "mk.preview.caption": "тот самый момент",
+  "mk.preview.label": "Предпросмотр монтажного пространства",
+  "mk.preview.aria": "Монтажное пространство Samara Studio: видеопредпросмотр и дорожки видео, звука и текста",
+  "mk.preview.media": "Медиа",
+  "mk.preview.inspector": "Свойства",
+  "mk.preview.timeline": "Таймлайн",
   "mk.preview.video": "Видео",
   "mk.preview.audio": "Звук",
-  "mk.preview.text": "Субтитры",
-  "mk.preview.duration": "1:38 из 4:12",
-  "mk.preview.play": "Воспроизвести",
+  "mk.preview.text": "Текст",
 
   "mk.how.eyebrow": "Как это работает",
-  "mk.how.title": "От исходника до готового видео за три шага.",
-  "mk.how.lead": "Не нужно учить таймлайн, ставить плагины и следить за рендер-фермой.",
-  "mk.how.step1.title": "Загрузите видео",
-  "mk.how.step1.body":
-    "Перетащите файл с телефона, камеры или записи экрана. Загрузка идёт в браузере и продолжается с того же места, если связь оборвалась.",
-  "mk.how.step2.title": "ИИ понимает материал",
-  "mk.how.step2.body":
-    "Samara расшифровывает речь, находит границы сцен и отмечает моменты, в которых есть суть. Всё остальное становится кандидатом на удаление.",
-  "mk.how.step3.title": "Получите готовое видео",
-  "mk.how.step3.body":
-    "Проверьте предложенный монтаж, поправьте то, с чем не согласны, в таймлайне — и отрендерьте готовый файл.",
-  "mk.how.cta": "Создать бесплатный аккаунт",
+  "mk.how.title": "От исходного материала до готового видео.",
+  "mk.how.step": "Шаг {n}",
+  "mk.how.step1.title": "Загрузка",
+  "mk.how.step1.body": "Загрузите видео и создайте проект.",
+  "mk.how.step2.title": "Настройка",
+  "mk.how.step2.body": "Выберите настройки монтажа и проверьте предложенный вариант.",
+  "mk.how.step3.title": "Скачивание",
+  "mk.how.step3.body": "Утвердите монтаж, дождитесь рендера и скачайте готовое видео.",
+
+  "mk.benefits.title": "Всё необходимое, чтобы превратить материал в готовый контент.",
+  "mk.benefits.workflow.title": "Умный монтажный процесс",
+  "mk.benefits.workflow.body": "Получите анализ материала с помощью ИИ и предложение по монтажу.",
+  "mk.benefits.preferences.title": "Ваши настройки монтажа",
+  "mk.benefits.preferences.body": "Выберите желаемый результат до подготовки монтажа.",
+  "mk.benefits.review.title": "Проверка до рендера",
+  "mk.benefits.review.body": "Проверьте предложенный монтаж и утвердите его перед финальным рендером.",
 
   "mk.features.eyebrow": "Возможности",
   "mk.features.title": "Больше, чем автоматические склейки.",
@@ -367,20 +367,21 @@ export const marketingRu = {
     "Коучи, консультанты и спикеры, которые много записывают и хотят получить чистый результат, а не проект.",
 
   "mk.pricing.eyebrow": "Цены",
-  "mk.pricing.title": "Простые цены. Больше видео за те же деньги.",
+  "mk.pricing.title": "Простые и понятные цены.",
   "mk.pricing.lead":
     "Пакеты готовых видео. Один кредит на видео: резервируется на время обработки и списывается только после завершения.",
   "mk.pricing.perVideo": "за видео",
   "mk.pricing.videos": "{n} готовых видео",
   "mk.pricing.trial": "Бесплатно",
   "mk.pricing.trialNote": "Одно видео, только для новых аккаунтов",
-  "mk.pricing.choose": "Выбрать {plan}",
-  "mk.pricing.startFree": "Начать бесплатно",
+  "mk.pricing.viewPlan": "Посмотреть тариф",
+  "mk.pricing.startFree": "Начать",
   "mk.pricing.popular": "Выбирают чаще",
   "mk.pricing.currencyNote":
-    "Российским посетителям показываются цены в рублях, англоязычным — в долларах. Это отдельные цены, а не пересчёт по курсу.",
+    "Для русской версии указаны цены в рублях, для английской — в долларах. Цены заданы отдельно и не пересчитываются.",
+  "mk.pricing.creditRatio": "Расход кредитов на одно готовое видео: {n}.",
   "mk.pricing.paymentNote":
-    "Оплата картой подключается. Пока она не запущена, заказ сохраняется и рассчитывается студией; карта в приложении не списывается.",
+    "Оплата картой пока не подключена. Заказы сохраняются и оформляются студией вручную.",
   "mk.pricing.validity": "Кредиты действуют {days} дней",
 
   "mk.why.eyebrow": "Почему Samara",
@@ -405,20 +406,19 @@ export const marketingRu = {
   "mk.why.p6.body":
     "Пресеты для соцсетей, интервью, кино и маркетинга: десятое видео делается так же быстро, как первое.",
 
-  "mk.faq.title": "Ответы на вопросы.",
-  "mk.faq.lead": "Без обтекаемых формулировок — включая то, что ещё не готово.",
-  "mk.faq.q1": "Что такое Samara Studio?",
+  "mk.faq.title": "Коротко о главном.",
+  "mk.faq.q1": "Как работает Samara Studio?",
   "mk.faq.a1":
-    "Сервис ИИ-монтажа в браузере. Вы загружаете материал, система расшифровывает и анализирует его, предлагает монтаж, а вы проверяете результат и запускаете рендер.",
-  "mk.faq.q2": "Как работает автоматический монтаж?",
+    "Загрузите видео, выберите настройки монтажа, проверьте предложенный вариант и утвердите его перед рендером.",
+  "mk.faq.q2": "Какие видео можно загрузить?",
   "mk.faq.a2":
-    "Звук расшифровывается, находятся смены сцен, планировщик отбирает фрагменты, которые стоит оставить. Из этого плана собирается настоящий многодорожечный таймлайн, по которому рендерится видео.",
-  "mk.faq.q3": "Нужен ли опыт монтажа?",
+    "Поддерживаются видео в форматах MP4, MOV, MKV, WebM и AVI. Перед загрузкой система проверяет ограничения файла.",
+  "mk.faq.q3": "Можно ли проверить монтаж до рендера?",
   "mk.faq.a3":
-    "Нет. Базовый сценарий: загрузить, выбрать стиль, запустить. Таймлайн доступен, если захотите что-то изменить, но открывать его не обязательно.",
-  "mk.faq.q4": "Какие форматы поддерживаются?",
+    "Да. Проверьте предложенный монтаж, при необходимости запросите изменения и утвердите его перед финальным рендером.",
+  "mk.faq.q4": "Как устроены цены?",
   "mk.faq.a4":
-    "Видео: MP4, MOV, MKV, WebM, AVI. Только звук: MP3, WAV, M4A, AAC, FLAC, OGG. Страница загрузки проверяет файл до начала.",
+    "Выберите пакет кредитов из опубликованных тарифов. Оплата картой пока не подключена, заказы оформляются студией вручную.",
   "mk.faq.q5": "Сколько идёт обработка?",
   "mk.faq.a5":
     "Зависит от длины материала и очереди, точное время не обещается. Задания выполняются на собственной машине студии, поэтому задание ждёт в очереди, пока машина свободна.",
@@ -438,9 +438,9 @@ export const marketingRu = {
   "mk.faq.a10":
     "Да. Работа с клиентами, продуктовые видео и кампании в соцсетях — всё подходит. Ответственность за права на загруженный материал остаётся на вас.",
 
-  "mk.final.title": "Готовы тратить меньше времени на монтаж?",
-  "mk.final.body": "Создайте аккаунт, загрузите первое видео и попробуйте более простой способ монтажа.",
-  "mk.final.cta": "Начать монтаж бесплатно",
+  "mk.final.title": "Готовы создать следующее видео?",
+  "mk.final.body": "Загрузите материал, а Samara Studio поможет пройти весь процесс монтажа.",
+  "mk.final.cta": "Создать первое видео",
   "mk.final.login": "Уже есть аккаунт?",
   "mk.final.loginCta": "Войти",
 
