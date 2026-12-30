@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 const SECTIONS = [
   ["mk.nav.how", "#how"],
-  ["mk.nav.features", "#features"],
+  ["mk.nav.benefits", "#benefits"],
   ["mk.nav.pricing", "#pricing"],
   ["mk.nav.faq", "#faq"],
 ];
@@ -20,7 +20,7 @@ export default function MarketingNav() {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
 
-  const startTo = user ? "/create" : "/register";
+  const startTo = user ? "/dashboard" : "/register";
   const startSearch = user ? undefined : returnToSearch("/create");
 
   return (
@@ -36,7 +36,7 @@ export default function MarketingNav() {
             <a
               key={href}
               href={href}
-              className="rounded-md px-3 py-2 text-[13px] text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+              className="rounded-md px-3 py-2 text-[13px] text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               {t(key)}
             </a>
@@ -55,7 +55,7 @@ export default function MarketingNav() {
                 }}
                 aria-pressed={lang === code}
                 className={cn(
-                  "rounded px-2 py-1 text-[11px] font-medium uppercase tracking-wider transition-colors",
+                  "rounded px-2 py-1 text-[11px] font-medium uppercase tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                   lang === code ? "bg-white/10 text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -67,7 +67,7 @@ export default function MarketingNav() {
           <Link
             to="/login"
             onClick={() => track("marketing_login_click", { location: "nav" })}
-            className="hidden rounded-md px-3 py-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground sm:block"
+            className="hidden rounded-md px-3 py-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:block"
           >
             {t("mk.nav.login")}
           </Link>
@@ -76,7 +76,7 @@ export default function MarketingNav() {
             <Link
               to={startTo}
               search={startSearch}
-              onClick={() => track("marketing_cta_click", { cta: "start_editing", location: "nav" })}
+              onClick={() => track("marketing_cta_click", { cta: user ? "open_workspace" : "start_editing", location: "nav" })}
             >
               {user ? t("mk.nav.workspace") : t("mk.nav.cta")}
               <ArrowRight className="h-3.5 w-3.5" />
@@ -88,7 +88,7 @@ export default function MarketingNav() {
             onClick={() => setOpen((value) => !value)}
             aria-label={t("mk.nav.menu")}
             aria-expanded={open}
-            className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground lg:hidden"
+            className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
           >
             {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -103,7 +103,7 @@ export default function MarketingNav() {
                 key={href}
                 href={href}
                 onClick={() => setOpen(false)}
-                className="block rounded-md px-2 py-2.5 text-[14px] text-foreground/90 hover:bg-white/5"
+                className="block rounded-md px-2 py-2.5 text-[14px] text-foreground/90 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {t(key)}
               </a>
@@ -113,10 +113,13 @@ export default function MarketingNav() {
                 <button
                   key={code}
                   type="button"
-                  onClick={() => setLang(code)}
+                  onClick={() => {
+                    setLang(code);
+                    track("marketing_language_change", { lang: code, location: "nav" });
+                  }}
                   aria-pressed={lang === code}
                   className={cn(
-                    "rounded border border-white/10 px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider",
+                    "rounded border border-white/10 px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                     lang === code ? "bg-white/10 text-foreground" : "text-muted-foreground",
                   )}
                 >
@@ -126,12 +129,22 @@ export default function MarketingNav() {
             </div>
             <div className="grid gap-2 pt-3">
               <Button asChild variant="outline" size="sm" className="justify-center">
-                <Link to="/login" onClick={() => setOpen(false)}>
+                <Link to="/login" onClick={() => {
+                  track("marketing_login_click", { location: "nav_mobile" });
+                  setOpen(false);
+                }}>
                   {t("mk.nav.login")}
                 </Link>
               </Button>
               <Button asChild size="sm" className="justify-center gap-1.5">
-                <Link to={startTo} search={startSearch} onClick={() => setOpen(false)}>
+                <Link
+                  to={startTo}
+                  search={startSearch}
+                  onClick={() => {
+                    track("marketing_cta_click", { cta: user ? "open_workspace" : "start_editing", location: "nav_mobile" });
+                    setOpen(false);
+                  }}
+                >
                   {user ? t("mk.nav.workspace") : t("mk.nav.cta")}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>

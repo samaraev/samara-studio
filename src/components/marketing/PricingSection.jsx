@@ -18,7 +18,7 @@ export default function PricingSection({ plans = [], creditsPerVideo = 1 }) {
   const russian = lang === "ru";
 
   return (
-    <Section id="pricing" eyebrow={t("mk.pricing.eyebrow")} title={t("mk.pricing.title")} lead={t("mk.pricing.lead")}>
+    <Section id="pricing" eyebrow={t("mk.pricing.eyebrow")} title={t("mk.pricing.title")}>
       {plans.length ? (
         <div className="mt-10 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           {plans.map((plan) => {
@@ -72,7 +72,7 @@ export default function PricingSection({ plans = [], creditsPerVideo = 1 }) {
                   )}
                 </div>
 
-                <p className={cn("mt-4 flex items-center gap-1.5 text-[12px]", dark ? "text-paper/85" : "text-ink")}>
+                <p className={cn("mt-3 flex items-center gap-1.5 text-[12px]", dark ? "text-paper/85" : "text-ink")}>
                   <Check className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={2.5} />
                   {t("mk.pricing.videos", { n: plan.tokens })}
                 </p>
@@ -100,7 +100,7 @@ export default function PricingSection({ plans = [], creditsPerVideo = 1 }) {
                         track("marketing_plan_click", { plan: plan.code, currency, location: "pricing" })
                       }
                     >
-                      {plan.trial ? t("mk.pricing.startFree") : t("mk.pricing.choose", { plan: name })}
+                      {plan.trial ? t("mk.pricing.startFree") : t("mk.pricing.viewPlan")}
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </Button>
@@ -113,11 +113,11 @@ export default function PricingSection({ plans = [], creditsPerVideo = 1 }) {
         <p className="mt-8 text-[13px] text-ink-muted">{t("common.loading")}</p>
       )}
 
-      <div className="mt-6 grid gap-2 border-t border-ink-line pt-4 text-[11.5px] leading-relaxed text-ink-muted">
+      <div className="mt-5 grid gap-1.5 border-t border-ink-line pt-3 text-[11px] leading-relaxed text-ink-muted">
         <p>
           {t("mk.pricing.currencyNote")}{" "}
           <span className="text-ink">
-            {creditsPerVideo === 1 ? "1 video = 1 credit" : `1 video = ${creditsPerVideo} credits`}
+            {t("mk.pricing.creditRatio", { n: creditsPerVideo })}
           </span>
         </p>
         <p>{t("mk.pricing.paymentNote")}</p>
